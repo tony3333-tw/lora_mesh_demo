@@ -1,0 +1,58 @@
+# Build and test the Erlang side on GitHub, so a green check means it
+# compiles and its tests pass:
+#   lora_mesh            rebar3 eunit (71 tests; the MeshCore serial test
+#                        uses python3, which GitHub's Ubuntu has)
+#   meshtastic_examples  rebar3 eunit, then rebar3 escriptize, which
+#                        compiles every LFE example too (rebar3_lfe)
+# No test needs an MQTT broker. GitHub runs on fast x86 servers, not a
+# Raspberry Pi: run the tests on the Pi too before tagging a version.
+name: Erlang and LFE
+
+on:
+  push:
+    paths:
+      - "lora_mesh/**"
+      - "meshtastic_examples/**"
+      - ".github/workflows/erlang.yml"
+  pull_request:
+    paths:
+      - "lora_mesh/**"
+      - "meshtastic_examples/**"
+      - ".github/workflows/erlang.yml"
+
+jobs:
+  lora_mesh:
+    name: lora_mesh / OTP 27
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: lora_mesh
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: erlef/setup-beam@v1
+        with:
+          otp-version: "27"
+          rebar3-version: "3.24"
+
+      - run: rebar3 eunit
+
+  meshtastic_examples:
+    name: meshtastic_examples (Erlang + LFE) / OTP 27
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: meshtastic_examples
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: erlef/setup-beam@v1
+        with:
+          otp-version: "27"
+          rebar3-version: "3.24"
+
+      - run: rebar3 eunit
+      - run: rebar3 escriptize
+      - run: ./_build/default/bin/mte

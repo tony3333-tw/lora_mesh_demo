@@ -18,6 +18,7 @@ jobs:
   test:
     name: Elixir 1.20 / OTP 27
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: meshtastic_examples_ex
