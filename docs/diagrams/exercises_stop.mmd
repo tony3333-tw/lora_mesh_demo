@@ -1,0 +1,18 @@
+sequenceDiagram
+    participant LM as lora_mesh
+    participant B as mosquitto
+    participant S as subscriber
+    Note over LM,B: connect with a last will:<br/>mesh/status {"online":false}
+    LM->>B: mesh/status {"online":true} (retained)
+    B->>S: {"online":true}
+    alt clean stop: lora_mesh_demo_meshtastic:stop()
+        LM->>B: mesh/status {"online":false}
+        LM->>B: DISCONNECT
+        Note over B: log: "disconnected", no will
+    else crash: erlang:halt() or Ctrl+G q
+        Note over LM: VM gone, no goodbye
+        Note over B: log: "closed its connection"
+        B->>B: publish the last will
+    end
+    B->>S: {"online":false}
+    Note over B,S: bridge statuses stay "connected":true (stale):<br/>read mesh/status first

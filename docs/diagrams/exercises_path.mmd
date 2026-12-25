@@ -1,0 +1,7 @@
+flowchart TD
+    e1["1. Tests<br/>rebar3 eunit, 5 runs"]
+    e2["2. Status topics<br/>retained, clean stop, last will"]
+    e3["3. mesh/packet<br/>every port, decoded"]
+    e4["4. Five examples<br/>myinfo, local-stats, channels,<br/>preset, packets"]
+    e5["5. watchdog<br/>crash and restart"]
+    e1 --> e2 --> e3 --> e4 --> e5

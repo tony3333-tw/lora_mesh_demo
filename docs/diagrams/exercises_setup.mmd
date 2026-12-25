@@ -1,0 +1,14 @@
+flowchart LR
+    subgraph T1["Terminal 1: rebar3 as test shell"]
+        boards["fake boards<br/>home, hill"]
+        lm["lora_mesh<br/>bridges, router, registry"]
+        boards --> lm
+    end
+    broker[("mosquitto<br/>localhost:1883")]
+    subgraph T2["Terminal 2 and 3"]
+        sub["mosquitto_sub + jq"]
+        mte["mte EXAMPLE<br/>Erlang or --lfe"]
+    end
+    lm -- "mesh/status, mesh/bridge/#35;,<br/>mesh/rx/#35;, mesh/packet/#35;" --> broker
+    broker --> sub
+    broker --> mte
