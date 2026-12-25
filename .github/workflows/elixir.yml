@@ -1,0 +1,41 @@
+# Build and test meshtastic_examples_ex (the Elixir examples) on GitHub,
+# so a green check means it compiles and its tests pass. The tests need
+# no MQTT broker; running the examples against lora_mesh's demo is done
+# by hand (see meshtastic_examples_ex/README.md).
+name: Elixir examples
+
+on:
+  push:
+    paths:
+      - "meshtastic_examples_ex/**"
+      - ".github/workflows/elixir.yml"
+  pull_request:
+    paths:
+      - "meshtastic_examples_ex/**"
+      - ".github/workflows/elixir.yml"
+
+jobs:
+  test:
+    name: Elixir 1.20 / OTP 27
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: meshtastic_examples_ex
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: erlef/setup-beam@v1
+        with:
+          otp-version: "27"
+          elixir-version: "1.20"
+          rebar3-version: "3.24"
+
+      # Mix asks before installing Hex and rebar3; on GitHub nobody can answer
+      - run: mix local.hex --force
+      - run: mix local.rebar --force
+
+      - run: mix deps.get
+      - run: mix compile --warnings-as-errors
+      - run: mix test
+      - run: mix escript.build
+      - run: ./mtx
