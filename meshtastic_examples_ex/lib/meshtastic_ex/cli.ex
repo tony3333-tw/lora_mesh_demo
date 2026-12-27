@@ -32,6 +32,7 @@ defmodule MeshtasticEx.CLI do
   ]
 
   def main([name | args]) do
+    quiet_logs()
     # print names and emoji as they are
     :ok = :io.setopts(:standard_io, encoding: :unicode)
 
@@ -52,6 +53,14 @@ defmodule MeshtasticEx.CLI do
   end
 
   def main([]), do: usage()
+
+  # Log only notice and above, as an Erlang escript like mte does.
+  # Elixir would otherwise print emqtt's debug messages (every MQTT
+  # packet sent and received) in among the example's own output.
+  defp quiet_logs do
+    :ok = :logger.set_primary_config(:level, :notice)
+    Logger.configure(level: :notice)
+  end
 
   defp run(module, opts) do
     module.run(opts)
