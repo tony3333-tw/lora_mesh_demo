@@ -18,7 +18,7 @@ The way of working ended up feeling a lot like OTP. These five habits made the d
 2. **Say what you expect before you run it.** “Expect `71 tests, 0 failures`” turns every run into a check. When the Pi showed 10 failures instead, the expectation made it obvious something was off, and the log showed it was one timing race plus nine failures caused by it.
 3. **Let it crash, then restart from a known good state.** When an old v0.3.4 shell and the new lora\_mesh fought over one MQTT client id, or an old experiment was left in a folder, we did not patch around it. We read the failure, went back to a tagged version, and fixed the cause.
 4. **Keep state outside the session.** Git tags and a short handoff file hold everything needed to continue, like the state passed to the next loop. A new chat starts from that state, not from memory.
-5. **Be honest about what is not tested.** Claude says plainly when it cannot run something, for example the Elixir code, since its workspace has no Elixir. So the Elixir README says “not tested against lora\_mesh yet”, and GitHub Actions builds and tests the code on every push. A green check is something you can trust.
+5. **Be honest about what is not tested.** Claude says plainly when it cannot run something, for example the Elixir code, since its workspace has no Elixir. So the Elixir README said “not tested against lora\_mesh yet” until the examples had been run by hand next to their Erlang twins, and GitHub Actions builds and tests the code on every push. A green check is something you can trust.
 
 ## One example, three languages
 
@@ -125,16 +125,16 @@ Each `run:` line is a command you could type yourself. If any of them fails, the
 
 **What a green check proves, and what it does not.** It proves the project builds with Elixir 1.20 on OTP 27, without warnings, and that its tests pass. It does not run the examples against lora\_mesh, since GitHub has no MQTT broker or demo running, and it runs on a fast server, not a Raspberry Pi. That part stays a hand check: run `mtx` next to `mte` against the demo once before a version is tagged.
 
-**Next:** the same kind of check for the Erlang and LFE code, in `.github/workflows/erlang.yml`: `rebar3 eunit` for lora\_mesh, and `rebar3 eunit` plus `rebar3 escriptize` for the examples, which compiles every LFE file too.
+**The same for Erlang and LFE:** `.github/workflows/erlang.yml` runs `rebar3 eunit` for lora\_mesh, and `rebar3 eunit` plus `rebar3 escriptize` for the examples, which compiles every LFE file too. All three languages are checked on every push.
 
 ## Where it stands
 
-The Elixir examples are on the branch `elixir-examples`, waiting for their first GitHub Actions run. They will become version v0.4.2 once that check is green and they have been tried against the demo once.
+The Elixir examples are released as v0.4.2: GitHub Actions builds and tests them, and `myinfo`, `messages` and `packets` were run against the demo next to their Erlang twins and printed the same output.
 
 | Version | Content | Status |
 | --- | --- | --- |
 | v0.4.1 | lora\_mesh 0.4.0 with the test fix; Erlang and LFE examples; exercises in `docs/` | released, tested on a Raspberry Pi 4 |
-| v0.4.2 | Elixir twins of `messages`, `myinfo`, `packets`; GitHub Actions checks | on a branch, first check running |
+| v0.4.2 | Elixir twins of `messages`, `myinfo`, `packets`; GitHub Actions checks for Elixir, Erlang and LFE | released, checked by GitHub and tried by hand against the demo |
 | v0.4.3 | requests through lora\_mesh: `traceroute`, `send`, the ACK for direct messages | planned |
 | v0.4.4 | admin, off unless the config turns it on | planned |
 

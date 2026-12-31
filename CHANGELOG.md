@@ -2,6 +2,38 @@
 
 What changed in each tagged version of this repository. The newest is first.
 
+## 0.4.2 — 2026-12-31
+
+### Added
+
+- `meshtastic_examples_ex/` (GPL-3.0): Elixir twins of `messages`, `myinfo` and `packets`, built
+  with `mix escript.build` and run as `mtx`, like `mte`. Each is a 1:1 copy of its Erlang and LFE
+  version. Needs Elixir 1.20 on Erlang/OTP 27.
+- GitHub Actions: `.github/workflows/elixir.yml` builds and tests the Elixir examples, and
+  `.github/workflows/erlang.yml` runs lora_mesh's tests and builds `meshtastic_examples` (Erlang
+  and LFE), on every push. Both stop after 15 minutes.
+- `docs/`: the guides move from the wiki into the repository: v0.4.1 exercises with Mermaid
+  diagrams, and "From Erlang to Elixir", a letter for teammates coming from Ruby.
+
+### Changed
+
+- The plan moves up one step again: requests through lora_mesh are now lora_mesh 0.4.3, and admin
+  (off by default) is 0.4.4. The READMEs and `mte`'s usage text say so.
+
+### Notes
+
+- lora_mesh is unchanged (0.4.0); in `meshtastic_examples` only the usage text changed.
+- Mix reports security advisories for the pinned gun 2.1.0 and cowlib 2.13.0, which lora_mesh and
+  `meshtastic_examples` pin too. They concern HTTP and WebSocket code, which MQTT over TCP does
+  not use. Revisiting the pins is planned.
+
+### Tests
+
+- GitHub Actions: lora_mesh `rebar3 eunit`, `meshtastic_examples` `rebar3 eunit` and
+  `rebar3 escriptize`, and the Elixir examples' `mix test`, all green.
+- By hand on WSL2 (Elixir 1.20.3, Erlang/OTP 27.3.4.3), against the demo: `mtx myinfo`, `messages`
+  and `packets` print the same output as `mte`.
+
 ## 0.4.1 — 2026-11-17
 
 ### Fixed

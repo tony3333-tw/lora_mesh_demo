@@ -91,7 +91,7 @@ usage() ->
               "through lora_mesh (--host H --port N --prefix P, default localhost:1883 mesh):~n"),
     [io:format("  ~-14s ~s~n", [Name, Like]) || {Name, _, _, Like} <- ?EXAMPLES],
     io:format("~nsee README.md for each example's options, and for the examples~n"
-              "that wait for lora_mesh 0.4.1 and 0.4.2~n").
+              "that wait for lora_mesh 0.4.3 and 0.4.4~n").
 
 options([], Opts) ->
     Opts;

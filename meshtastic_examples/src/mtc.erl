@@ -31,7 +31,7 @@
 %%   mtc:disconnect(C).
 %%
 %% Requests (traceroute, telemetry, ...) and admin wait for lora_mesh
-%% 0.4.1 and 0.4.2; see README.md.
+%% 0.4.3 and 0.4.4; see README.md.
 %%
 -module(mtc).
 

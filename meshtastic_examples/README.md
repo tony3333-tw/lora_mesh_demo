@@ -20,7 +20,7 @@ public broker.
 This version (0.3.0) has 16 examples. They need **lora_mesh 0.4.0**: text messages, the node list,
 every packet (`mesh/packet`) and each bridge's radio (`mesh/bridge/<id>/...`). The 10 examples of
 0.2.0 also work with lora_mesh 0.3. The rest need requests through lora_mesh; they are listed
-under [Waiting for lora_mesh 0.4.1 and 0.4.2](#waiting-for-lora_mesh-041-and-042).
+under [Waiting for lora_mesh 0.4.3 and 0.4.4](#waiting-for-lora_mesh-043-and-044).
 
 ## Build and run
 
@@ -133,15 +133,15 @@ rebar3 shell
 - **mqtt-receive** gets JSON that the radios have already decrypted, from your broker; the Python
   example gets encrypted protobuf from the public broker and decrypts it.
 
-## Waiting for lora_mesh 0.4.1 and 0.4.2
+## Waiting for lora_mesh 0.4.3 and 0.4.4
 
 The other Python examples need requests sent through lora_mesh, which lora_mesh 0.4.0 does not
 accept yet. The plan:
 
 | lora_mesh adds | Examples it enables | Python examples |
 |---|---|---|
-| 0.4.1: `mesh/req` → `mesh/resp/<ref>`: send a request through a bridge and get the answer back | `traceroute`, `request` (telemetry, environment, position, node info), `send` (position, node info, telemetry, waypoint), `foxhunt`; and the ACK for `dm` | send-traceroute-simple.py, print-traceroute.py, request-*.py, send-*.py, foxhunt.py, test-rssi-snr.py |
-| 0.4.2: admin through `mesh/req`, **off unless lora_mesh's config turns it on** | `save-channel`, `admin-keys`, `set-url` | save-channel.py, save-admin-keys.py, set-URL.py |
+| 0.4.3: `mesh/req` → `mesh/resp/<ref>`: send a request through a bridge and get the answer back | `traceroute`, `request` (telemetry, environment, position, node info), `send` (position, node info, telemetry, waypoint), `foxhunt`; and the ACK for `dm` | send-traceroute-simple.py, print-traceroute.py, request-*.py, send-*.py, foxhunt.py, test-rssi-snr.py |
+| 0.4.4: admin through `mesh/req`, **off unless lora_mesh's config turns it on** | `save-channel`, `admin-keys`, `set-url` | save-channel.py, save-admin-keys.py, set-URL.py |
 
 Not planned: MQTT/serial-mqtt.py (a radio's packets to an MQTT broker) is what lora_mesh itself
 does.

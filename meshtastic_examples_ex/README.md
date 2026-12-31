@@ -1,8 +1,8 @@
 # meshtastic_examples_ex
 
-> **Status: not tested against lora_mesh yet.** GitHub Actions builds this project and runs its
-> tests on every push (the "Elixir examples" check). Running the examples against lora_mesh's
-> demo has not been done yet; this line goes away when it has.
+> **Status: tested.** GitHub Actions builds this project and runs its tests on every push (the
+> "Elixir examples" check). On 2026-12-31 `myinfo`, `messages` and `packets` were run against
+> lora_mesh's demo next to their Erlang twins (`mte`), and printed the same output.
 
 Elixir twins of some of the examples in [`../meshtastic_examples`](../meshtastic_examples), with
 **lora_mesh as the backend**. Each one is a 1:1 copy of its Erlang version (`mte_*.erl`) and LFE
@@ -50,6 +50,12 @@ Start the demo (in `../lora_mesh`: `rebar3 as test shell --start-clean`, then
 ./mtx packets                # Ctrl-C ends
 ./mtx packets --counts
 ```
+
+To compare with the Erlang twin, run both at the same time and `diff` the outputs, e.g.
+`./mtx messages --seconds 40 > /tmp/mtx.txt & ../meshtastic_examples/_build/default/bin/mte messages
+--seconds 40 > /tmp/mte.txt & wait`. `packets` has no `--seconds`: run it in the foreground and
+press Ctrl-C, or add `< /dev/null` when you stop it with `timeout` in the background (an Erlang VM
+that touches the terminal from the background is paused by Linux).
 
 Options: `--host H --port N --prefix P` (default `localhost:1883`, `mesh`), `--username U
 --password W`, `--bridge ID`, `--seconds S`, `--all`, `--json`, `--raw`, `--log FILE`, `--counts`.
