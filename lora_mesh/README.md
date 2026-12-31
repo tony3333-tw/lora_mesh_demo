@@ -11,7 +11,7 @@ Meshtastic and MeshCore **bridges, router and node registry** in Erlang, written
   serial or Wi-Fi: text messages (direct and channel) and contacts, into the same router, registry and MQTT
   topics. See [MeshCore](#meshcore).
 - **0.4.3, requests:** send something and get the answer back (`mesh/req`, `mesh/resp/<ref>`): so far, a
-  direct message and its ACK, and a traceroute. See [Requests](#requests).
+  direct message and its ACK, a traceroute, and a node's telemetry, position or node info. See [Requests](#requests).
 - **0.4.0, more on MQTT:** every packet (`mesh/packet/<from>`), each bridge's radio
   (`mesh/bridge/<id>/info`), whether each bridge and lora_mesh itself are connected
   (`mesh/bridge/<id>/status`, `mesh/status`). See [MQTT](#mqtt).
@@ -154,9 +154,10 @@ mesh/resp/a1  {"ref":"a1","ok":true,"type":"text","to":"!0c0c0c0c","from":"!0c0c
 | Field | |
 |---|---|
 | `ref` | required: a name you choose, so you know your own answer. Letters, digits, `-`, `_`, `.`; 64 at most. Subscribe to `mesh/resp/<ref>` **before** you send |
-| `type` | required: `"text"`, a direct message, or `"traceroute"`, the way to a node |
+| `type` | required: `"text"`, a direct message; `"traceroute"`, the way to a node; or `"request"`, a node's own data |
 | `to`, `channel`, `bridge` | as in `mesh/tx`; `to` is required |
 | `text` | the message, for `"text"` |
+| `what` | for `"request"`: see below |
 | `hop_limit` | how many times the mesh may repeat it: 1 to 7, 3 if not given |
 | `timeout` | seconds to wait for the answer: 1 to 300, 30 if not given |
 
@@ -177,17 +178,42 @@ Read each entry as "this node heard it, this well" (SNR in dB). `my_id` is our o
 and ends. `"snr": null` means not known; `"id": null` is a node that passed it on without saying who it is; `back`
 is `[]` if the radios did not record the way back.
 
+**`"request"`** is answered by the node's own data, in the same form as in `mesh/packet`:
+
+```
+mesh/req      {"ref":"a3","type":"request","what":"telemetry","to":"!0b0b0b0b"}
+mesh/resp/a3  {"ref":"a3","ok":true,"type":"request","what":"telemetry","to":"!0b0b0b0b","from":"!0b0b0b0b",
+               "bridge":"home","rx_snr":7.5,"rx_rssi":-90,
+               "telemetry":{"time":1793868398,"device_metrics":{"battery_level":95,"voltage":4.25}}}
+```
+
+| `what` | Asks for | In the answer |
+|---|---|---|
+| `telemetry` | battery, voltage, channel use | `telemetry` |
+| `environment` | temperature, humidity, ... | `telemetry` |
+| `power` | power sensor values | `telemetry` |
+| `local_stats` | the radio's own packet counts | `telemetry` |
+| `position` | where it is | `position` |
+| `nodeinfo` | its name and hardware | `user` |
+
+`rx_snr` and `rx_rssi` say how well our radio heard the answer (the last node that repeated it, if it was not
+heard directly). As in every Meshtastic app, the question carries our own radio's data: its name with
+`nodeinfo`, its battery with `telemetry`.
+
 If it does not work: `{"ref":"a1","ok":false,"error":"timeout", ...}`. Errors in capitals come from the
-Meshtastic firmware, such as `MAX_RETRANSMIT` (nobody confirmed it) or `RATE_LIMIT_EXCEEDED`
-(asked again too soon: a radio takes one text per 2 s and one traceroute per 30 s). The others are lora_mesh's:
+Meshtastic firmware, such as `MAX_RETRANSMIT` (nobody confirmed it), `NO_RESPONSE` (the node has no such
+data) or `RATE_LIMIT_EXCEEDED` (asked again too soon: a radio takes one text per 2 s, one telemetry or position
+per 10 s, and one traceroute per 30 s). The others are lora_mesh's:
 
 | `error` | |
 |---|---|
 | `timeout` | no answer in time |
+| `no_reply` | the node confirmed the question, but sent no answer in time. Firmware does this on purpose: a position once per 3 minutes, node info to the same asker perhaps only once per 12 hours |
 | `not_connected`, `disconnected` | the bridge has no radio now; it lost the radio while waiting |
 | `no_bridge` | no such bridge, or none at all |
 | `not_supported` | a MeshCore node or bridge: requests are for Meshtastic only |
-| `no_type`, `unknown_type`, `no_destination`, `no_text`, `too_long`, `bad_to`, `bad_channel`, `bad_hop_limit`, `bad_timeout` | a mistake in the request |
+| `no_own_user`, `bad_reply` | our radio did not tell its own name (for `nodeinfo`); the answer could not be read |
+| `no_type`, `unknown_type`, `unknown_what`, `no_destination`, `no_text`, `too_long`, `bad_to`, `bad_channel`, `bad_hop_limit`, `bad_timeout` | a mistake in the request |
 
 Without a usable `ref` there is no topic to answer on: lora_mesh only logs a warning.
 

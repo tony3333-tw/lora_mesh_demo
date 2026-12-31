@@ -66,7 +66,7 @@
 -record(pending, {
     req                :: #mesh_req{},
     timer              :: reference(),
-    note = undefined   :: map() | undefined}).   % the best news so far
+    note = undefined   :: #mesh_answer{} | undefined}).   % the best news so far
 
 -record(state, {
     id                            :: atom(),
@@ -75,6 +75,8 @@
     sock = undefined              :: gen_tcp:socket() | undefined,
     buffer = <<>>                 :: binary(),
     my_num = undefined            :: non_neg_integer() | undefined,
+    %% our radio's own entry in its node database
+    me = undefined                :: #node_info{} | undefined,
     %% what the radio sends before config_complete_id, for the info topic
     info = #{}                    :: map(),
     %% undefined until the first connect works or fails
@@ -297,7 +299,7 @@ schedule_reconnect(#state{sock = Sock, backoff = Backoff} = State) ->
         end,
     erlang:send_after(Backoff, self(), connect),
     %% the answers would have come through this connection
-    State2 = lists:foldl(fun(PacketId, S) -> finish(PacketId, {error, disconnected}, S) end,
+    State2 = lists:foldl(fun(PacketId, S) -> finish(PacketId, #mesh_answer{error = disconnected}, S) end,
                          State,
                          maps:keys(State#state.pending)),
     {noreply, State2#state{
@@ -343,9 +345,12 @@ handle_variant({config, #config{} = Config}, #state{info = Info} = State) ->
 handle_variant({moduleConfig, #module_config{} = Config}, #state{info = Info} = State) ->
     State#state{info = Info#{module_config => maps:merge(maps:get(module_config, Info, #{}),
                                                          lora_mesh_json:record(Config))}};
-handle_variant({node_info, #node_info{} = Info}, #state{id = Id} = State) ->
+handle_variant({node_info, #node_info{num = Num} = Info}, #state{id = Id, my_num = MyNum} = State) ->
     route(Id, lora_mesh_router:node_info(Id, Info)),
-    State;
+    case Num of
+        MyNum -> State#state{me = Info};
+        _ -> State
+    end;
 handle_variant({config_complete_id, _}, #state{id = Id, info = Info} = State) ->
     logger:notice("lora_mesh_node ~p: config received, streaming packets", [Id]),
     _ = lora_mesh_router:bridge(Id, {info, info_map(Info, State)}),
@@ -363,11 +368,11 @@ handle_variant(_Other, State) ->
 %%====================================================================
 
 start_request(Req, #state{ready = Ready} = State) when Ready =/= true ->
-    reply(Req, {error, not_connected}, State),
+    reply(Req, #mesh_answer{error = not_connected}, State),
     State;
 start_request(#mesh_req{to = To, channel = Channel, hop_limit = HopLimit, timeout_ms = Ms} = Req,
-              #state{pending = Pending} = State) ->
-    case lora_mesh_request:data(Req) of
+              #state{pending = Pending, me = Me} = State) ->
+    case lora_mesh_request:data(Req, Me) of
         {ok, Data} ->
             PacketId = new_packet_id(),
             Packet = #mesh_packet{to = To,
@@ -382,11 +387,11 @@ start_request(#mesh_req{to = To, channel = Channel, hop_limit = HopLimit, timeou
                     State#state{pending = Pending#{PacketId => #pending{req = Req,
                                                                         timer = Timer}}};
                 {error, Reason} ->
-                    reply(Req, {error, Reason}, State),
+                    reply(Req, #mesh_answer{error = Reason}, State),
                     State
             end;
         {error, Reason} ->
-            reply(Req, {error, Reason}, State),
+            reply(Req, #mesh_answer{error = Reason}, State),
             State
     end.
 
@@ -396,9 +401,8 @@ maybe_answer(#mesh_packet{payload_variant = {decoded, #data{request_id = PacketI
     case Pending of
         #{PacketId := #pending{req = Req} = P} ->
             case lora_mesh_request:answer(Req, MyNum, Packet) of
-                {done, Map} -> finish(PacketId, {ok, Map}, State);
-                {error, Reason} -> finish(PacketId, {error, Reason}, State);
-                {note, Map} -> State#state{pending = Pending#{PacketId := P#pending{note = Map}}};
+                {done, Answer} -> finish(PacketId, Answer, State);
+                {note, Answer} -> State#state{pending = Pending#{PacketId := P#pending{note = Answer}}};
                 ignore -> State
             end;
         #{} ->
@@ -409,27 +413,23 @@ maybe_answer(_Packet, State) ->
 
 request_timeout(PacketId, #state{pending = Pending} = State) ->
     case Pending of
-        #{PacketId := #pending{note = undefined}} -> finish(PacketId, {error, timeout}, State);
-        #{PacketId := #pending{note = Map}} -> finish(PacketId, {ok, Map}, State);
+        #{PacketId := #pending{note = undefined}} -> finish(PacketId, #mesh_answer{error = timeout}, State);
+        #{PacketId := #pending{note = Answer}} -> finish(PacketId, Answer, State);
         #{} -> State        % answered just before the timer fired
     end.
 
-finish(PacketId, Result, #state{pending = Pending} = State) ->
+finish(PacketId, Answer, #state{pending = Pending} = State) ->
     {#pending{req = Req, timer = Timer}, Pending2} = maps:take(PacketId, Pending),
     _ = erlang:cancel_timer(Timer),
-    reply(Req, Result, State),
+    reply(Req, Answer, State),
     State#state{pending = Pending2}.
 
-reply(#mesh_req{ref = Ref, type = Type, to = To}, Result, #state{id = Id}) ->
-    Base = #{ref => Ref,
-             type => Type,
-             to => node_id(To),
-             bridge => Id},
-    Answer = case Result of
-                 {ok, Map} -> maps:merge(Map, Base#{ok => true});
-                 {error, Reason} -> Base#{ok => false, error => Reason}
-             end,
-    route(Id, lora_mesh_router:answer(Answer)).
+reply(#mesh_req{ref = Ref, type = Type, what = What, to = To}, Answer, #state{id = Id}) ->
+    route(Id, lora_mesh_router:answer(Answer#mesh_answer{ref = Ref,
+                                                         type = Type,
+                                                         what = What,
+                                                         to = node_id(To),
+                                                         bridge = Id})).
 
 %% a channel's index is shown even when it is 0 (MessageToDict leaves it out)
 channel(#channel{index = Index} = Channel) ->

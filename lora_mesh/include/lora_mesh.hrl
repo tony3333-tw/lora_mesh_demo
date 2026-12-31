@@ -89,7 +89,36 @@
     channel = 0            :: non_neg_integer(),
     hop_limit = 3          :: 1..7,                  % how many times it may be repeated
     timeout_ms = 30000     :: pos_integer(),
-    args = #{}             :: map()}).               % the whole JSON, for the type's own fields
+    text                   :: binary() | undefined,  % for <<"text">>
+    what                   :: binary() | undefined}). % for <<"request">>: <<"telemetry">>, ...
+
+%% One node on the way of a traceroute: it heard the packet, this well
+-record(mesh_hop, {
+    id                     :: binary() | undefined,  % undefined: it did not say who it is
+    snr                    :: number() | undefined}). % dB
+
+%% The answer to a #mesh_req{}. It worked if error is undefined. In the
+%% JSON, fields that are undefined are left out, and "ok" is added.
+-record(mesh_answer, {
+    ref                    :: binary() | undefined,
+    type                   :: binary() | undefined,
+    what                   :: binary() | undefined,
+    bridge                 :: atom(),
+    to                     :: binary() | undefined,
+    from                   :: binary() | undefined,  % who answered
+    error                  :: atom() | integer(),    % timeout, 'MAX_RETRANSMIT', ...
+    %% <<"text">>
+    ack                    :: received | relayed | undefined,
+    %% <<"traceroute">>
+    my_id                  :: binary() | undefined,  % our own radio
+    towards                :: [#mesh_hop{}] | undefined,
+    back                   :: [#mesh_hop{}] | undefined,
+    %% <<"request">>
+    rx_snr                 :: number() | undefined,
+    rx_rssi                :: integer() | undefined,
+    %% #{telemetry | position | user => ...} from lora_mesh_json: a map,
+    %% because its fields are the firmware's, as in mesh/packet
+    data                   :: map() | undefined}).
 
 %% Record -> map with every field, for JSON
 %% (lorawan-server's ?to_map drops default values; here all fields are kept).

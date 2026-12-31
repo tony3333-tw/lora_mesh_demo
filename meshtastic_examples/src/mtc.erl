@@ -35,8 +35,8 @@
 %%   maps:get(<<"text">>, Rx),
 %%   mtc:disconnect(C).
 %%
-%% More requests (telemetry, position, ...) and admin (lora_mesh 0.4.4)
-%% are still to come; see README.md.
+%% Sending telemetry, positions, ... (0.4.3) and admin (0.4.4) are still
+%% to come; see README.md.
 %%
 -module(mtc).
 
@@ -339,6 +339,9 @@ send_text(#{conn := Conn, prefix := Prefix}, Text, Opts) ->
 %% and iface.waitForAckNak(). Type and its Fields:
 %%   <<"text">>         #{<<"text">> => T}   a direct message; answer: its ACK
 %%   <<"traceroute">>   #{}                  answer: the way there and back
+%%   <<"request">>      #{<<"what">> => W}   answer: that node's data. W is
+%%                      telemetry, environment, power, local_stats,
+%%                      position or nodeinfo (binaries)
 %% Opts: to => Id, channel => N, bridge => Name as for send_text/3, and
 %%   hop_limit => N  how many times it may be repeated on its way (3)
 %%   timeout => S    how long lora_mesh waits for the answer (30)

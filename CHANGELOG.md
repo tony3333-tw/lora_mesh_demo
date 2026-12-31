@@ -7,12 +7,13 @@ What changed in each tagged version of this repository. The newest is first.
 ### Added
 
 - lora_mesh: requests over MQTT. `mesh/req` sends something into the Meshtastic mesh, and the
-  answer comes back on `mesh/resp/<ref>`. Two types so far: `"text"`, a direct message and its ACK,
-  and `"traceroute"`, the way to a node and back.
+  answer comes back on `mesh/resp/<ref>`. Three types so far: `"text"`, a direct message and its
+  ACK; `"traceroute"`, the way to a node and back; and `"request"`, a node's telemetry, position or
+  node info.
   See "Requests" in `lora_mesh/README.md`.
 - `mte dm` (Erlang and LFE) waits for the ACK, with `--timeout S`.
-- `mte traceroute` (Erlang and LFE) is back, now through lora_mesh.
-- The demos' fake Meshtastic boards send ACKs and answer traceroutes. In the Meshtastic demo, a message to a number nobody
+- `mte traceroute` and `mte request` (Erlang and LFE) are back, now through lora_mesh.
+- The demos' fake Meshtastic boards send ACKs and answer traceroutes and requests. In the Meshtastic demo, a message to a number nobody
   has gets `MAX_RETRANSMIT`.
 
 ### Changed

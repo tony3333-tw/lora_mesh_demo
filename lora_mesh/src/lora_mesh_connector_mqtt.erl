@@ -7,7 +7,7 @@
 %%   {packet, #mesh_packet{}, Bs}    -> publish JSON to <prefix>/packet/<from>     (0.4)
 %%   {bridge, Id, {info, Map}}       -> retained, to <prefix>/bridge/<id>/info     (0.4)
 %%   {bridge, Id, {status, Map}}     -> retained, to <prefix>/bridge/<id>/status   (0.4)
-%%   {answer, Map}                   -> to <prefix>/resp/<ref>                     (0.4.3)
+%%   {answer, #mesh_answer{}}        -> to <prefix>/resp/<ref>                     (0.4.3)
 %%   JSON published to <prefix>/tx   -> #mesh_tx{} -> lora_mesh_node:send/1,2
 %%   JSON published to <prefix>/req  -> #mesh_req{} -> lora_mesh_node:request/1    (0.4.3)
 %%
@@ -35,6 +35,7 @@
 -export([start_link/1]).
 -export([parse_tx/1]).
 -export([parse_req/1]).
+-export([encode_answer/1]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2, terminate/2]).
 
 -include("lora_mesh.hrl").
@@ -131,11 +132,11 @@ handle_info({bridge, Bridge, {Kind, Map}}, #state{bridges = Bridges} = State) ->
     {noreply, State2};
 
 % the answer to a request: mesh/resp/<ref>
-handle_info({answer, #{ref := Ref}}, #state{conn = undefined} = State) ->
+handle_info({answer, #mesh_answer{ref = Ref}}, #state{conn = undefined} = State) ->
     logger:warning("lora_mesh_connector_mqtt: answer to ~ts dropped, broker not connected", [Ref]),
     {noreply, State};
-handle_info({answer, Map}, State) ->
-    publish_answer(Map, State),
+handle_info({answer, Answer}, State) ->
+    publish_answer(Answer, State),
     {noreply, State};
 
 % MQTT -> mesh
@@ -182,7 +183,8 @@ handle_tx(Payload) ->
             logger:warning("lora_mesh_connector_mqtt: bad tx ~p", [Reason])
     end.
 
-%% Hand the request to a bridge and go on: the answer comes as {answer, Map}
+%% Hand the request to a bridge and go on: the answer comes as
+%% {answer, #mesh_answer{}}
 handle_req(Payload, State) ->
     case parse_req(Payload) of
         {ok, #mesh_req{ref = Ref, type = Type} = Req} ->
@@ -190,10 +192,10 @@ handle_req(Payload, State) ->
                 ok ->
                     ok;
                 {error, Reason} ->
-                    publish_answer(#{ref => Ref, ok => false, type => Type, error => Reason}, State)
+                    publish_answer(#mesh_answer{ref = Ref, type = Type, error = Reason}, State)
             end;
         {error, Ref, Reason} ->
-            publish_answer(#{ref => Ref, ok => false, error => Reason}, State);
+            publish_answer(#mesh_answer{ref = Ref, error = Reason}, State);
         {error, Reason} ->
             %% no usable ref, so there is no topic to answer on
             logger:warning("lora_mesh_connector_mqtt: bad req ~p", [Reason])
@@ -252,8 +254,8 @@ publish_bridge(Bridge, Kind, Map, #state{conn = Conn, prefix = Prefix}) ->
     {ok, _} = emqtt:publish(Conn, Topic, json(Map#{bridge => Bridge}), [{qos, 1}, {retain, true}]),
     ok.
 
-publish_answer(#{ref := Ref} = Map, #state{conn = Conn, prefix = Prefix}) ->
-    {ok, _} = emqtt:publish(Conn, <<Prefix/binary, "/resp/", Ref/binary>>, json(Map), 1),
+publish_answer(#mesh_answer{ref = Ref} = Answer, #state{conn = Conn, prefix = Prefix}) ->
+    {ok, _} = emqtt:publish(Conn, <<Prefix/binary, "/resp/", Ref/binary>>, encode_answer(Answer), 1),
     ok.
 
 %% #mesh_packet{} -> {ok, FromId, JSON}: every field that is set, the
@@ -264,6 +266,23 @@ encode_packet(Packet, Bridges) ->
     catch
         Class:Reason -> {error, {Class, Reason}}
     end.
+
+%% #mesh_answer{} -> JSON: only the fields that are set, "ok", and the
+%% node's data (telemetry, position or user) beside them. A hop shows
+%% both its fields always, null when not known.
+encode_answer(#mesh_answer{error = Error, towards = Towards, back = Back, data = Data} = Answer) ->
+    Map = ?to_map(mesh_answer, Answer#mesh_answer{towards = hops(Towards),
+                                                  back = hops(Back),
+                                                  data = undefined}),
+    Set = maps:filter(fun(_K, V) -> V =/= undefined end, Map),
+    Own = case Data of
+              undefined -> #{};
+              _ -> Data
+          end,
+    json(maps:merge(Own, Set#{ok => Error =:= undefined})).
+
+hops(undefined) -> undefined;
+hops(Hops) -> [?to_map(mesh_hop, Hop) || Hop <- Hops].
 
 %% #mesh_rx{} -> JSON, nested #mesh_rxq{} as an object
 encode_rx(#mesh_rx{rxq = RxQ} = Rx) ->
@@ -367,7 +386,8 @@ req(Ref, Cmd) ->
                 channel = req_channel(Cmd),
                 hop_limit = req_hop_limit(Cmd),
                 timeout_ms = req_timeout(Cmd) * 1000,
-                args = Cmd}}
+                text = req_binary(<<"text">>, Cmd),
+                what = req_binary(<<"what">>, Cmd)}}
     catch
         throw:Reason ->
             {error, Ref, Reason}
@@ -381,6 +401,14 @@ is_ref(_) ->
 
 req_type(#{<<"type">> := Type}) when is_binary(Type) -> Type;
 req_type(_) -> throw(no_type).
+
+%% text and what: missing is a mistake only for the types that need them,
+%% which lora_mesh_request knows
+req_binary(Key, Cmd) ->
+    case Cmd of
+        #{Key := Value} when is_binary(Value) -> Value;
+        _ -> undefined
+    end.
 
 req_bridge(#{<<"bridge">> := Bridge}) ->
     try binary_to_existing_atom(Bridge)

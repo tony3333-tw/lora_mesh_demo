@@ -80,10 +80,10 @@ bridge(Bridge, {Kind, Map} = Event) when (Kind =:= status orelse Kind =:= info),
     to_router({bridge, Bridge, Event}).
 
 %% The answer to a request (0.4.3), passed on to the subscriber as
-%% {answer, Map}. Map has ref, ok, type, bridge, and what came back.
--spec answer(#{ref := binary(), ok := boolean(), _ => _}) -> ok | {error, no_router}.
-answer(#{ref := _, ok := _} = Map) ->
-    to_router({answer, Map}).
+%% {answer, #mesh_answer{}}.
+-spec answer(#mesh_answer{}) -> ok | {error, no_router}.
+answer(#mesh_answer{} = Answer) ->
+    to_router({answer, Answer}).
 
 %% Counters: published, duplicates (inside the window), late (after it).
 stats() ->
@@ -152,8 +152,8 @@ handle_info({bridge, Bridge, Event}, #state{subscriber = Sub} = State) ->
     catch Sub ! {bridge, Bridge, Event},
     {noreply, State};
 
-handle_info({answer, Map}, #state{subscriber = Sub} = State) ->
-    catch Sub ! {answer, Map},
+handle_info({answer, Answer}, #state{subscriber = Sub} = State) ->
+    catch Sub ! {answer, Answer},
     {noreply, State};
 
 handle_info(prune, #state{seen = Seen} = State) ->

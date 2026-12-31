@@ -164,6 +164,27 @@ handle_info({tastic_sent, #mesh_packet{to = To, id = Id,
                 end),
     {noreply, State};
 
+% a teammate asks a Meshtastic node for its telemetry, position or node info
+handle_info({tastic_sent, #mesh_packet{to = To, id = Id,
+                                       payload_variant = {decoded, #data{portnum = Port, payload = Payload,
+                                                                         want_response = true}}}},
+            #state{tastic = Tastic} = State) ->
+    say("<- teammate asks ~ts on Meshtastic (~s)", [tastic_name(To), Port]),
+    #node_info{user = User, position = Pos} = tastic_node(To),
+    Data = case Port of
+               'NODEINFO_APP' -> User;
+               'POSITION_APP' -> Pos#position{precision_bits = 32};
+               'TELEMETRY_APP' -> tastic_telemetry(meshtastic_pb:decode_msg(Payload, telemetry));
+               _ -> none
+           end,
+    Answer = case Data of
+                 none -> lora_mesh_fake_node:ack_packet(To, ?HOME_NODE, Id, 'NO_RESPONSE');
+                 _ -> lora_mesh_fake_node:reply_packet(To, ?HOME_NODE, Id, Port,
+                                                       meshtastic_pb:encode_msg(Data))
+             end,
+    reply_later(fun() -> Tastic ! {push, {packet, Answer}} end),
+    {noreply, State};
+
 % what teammates sent through the Meshtastic node
 handle_info({tastic_sent, #mesh_packet{to = To, id = Id, want_ack = WantAck, payload_variant = {decoded, #data{payload = Text}}}},
             #state{tastic = Tastic} = State) ->
@@ -351,18 +372,34 @@ tastic_frame(Sock, Demo, Frame) ->
     case meshtastic_pb:decode_msg(Frame, to_radio) of
         #to_radio{payload_variant = {want_config_id, Id}} ->
             tastic_send(Sock, {my_info, #my_node_info{my_node_num = ?HOME_NODE}}),
-            tastic_send(Sock, {node_info, tastic_node(?HILL_TOP, <<"Hill top">>, <<"HILL">>,
-                                                      241477000, 1206736000)}),
-            tastic_send(Sock, {node_info, tastic_node(?SCHOOL, <<"School">>, <<"SCHL">>,
-                                                      241460000, 1206790000)}),
-            Tower = tastic_node(?TOWER, <<"Tower">>, <<"TOWR">>, 241500000, 1206750000),
-            tastic_send(Sock, {node_info, Tower#node_info{user = (Tower#node_info.user)#user{role = 'ROUTER'}}}),
+            [tastic_send(Sock, {node_info, tastic_node(Num)})
+             || Num <- [?HOME_NODE, ?HILL_TOP, ?SCHOOL, ?TOWER]],
             tastic_send(Sock, {config_complete_id, Id});
         #to_radio{payload_variant = {packet, Packet}} ->
             Demo ! {tastic_sent, Packet};
         _ ->
             ok
     end.
+
+%% only device metrics; nobody here has a thermometer
+tastic_telemetry(#telemetry{variant = {device_metrics, _}}) ->
+    #telemetry{time = now_s(),
+               variant = {device_metrics, #device_metrics{battery_level = 88, voltage = 4.1}}};
+tastic_telemetry(_) ->
+    none.
+
+tastic_node(?HOME_NODE) ->
+    tastic_node(?HOME_NODE, <<"Home gw">>, <<"GW">>, 241470000, 1206730000);
+tastic_node(?HILL_TOP) ->
+    tastic_node(?HILL_TOP, <<"Hill top">>, <<"HILL">>, 241477000, 1206736000);
+tastic_node(?SCHOOL) ->
+    tastic_node(?SCHOOL, <<"School">>, <<"SCHL">>, 241460000, 1206790000);
+tastic_node(?TOWER) ->
+    #node_info{user = User} = Tower =
+        tastic_node(?TOWER, <<"Tower">>, <<"TOWR">>, 241500000, 1206750000),
+    Tower#node_info{user = User#user{role = 'ROUTER'}};
+tastic_node(Num) ->
+    tastic_node(Num, tastic_name(Num), <<"?">>, 0, 0).
 
 tastic_node(Num, Long, Short, Lat, Lon) ->
     #node_info{num = Num,

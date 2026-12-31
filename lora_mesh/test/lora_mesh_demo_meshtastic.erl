@@ -44,7 +44,9 @@
 %%
 %% Every few seconds something happens on air; anything a teammate sends
 %% is printed by the director, and a node that gets a direct message
-%% sends its ACK and answers "got it: ...". Every node answers a traceroute. Nobody has any other node
+%% sends its ACK and answers "got it: ...". Every node answers a traceroute,
+%% and requests for what it has (only Hill top and Farm have a thermometer).
+%% Nobody has any other node
 %% number: the board gives up on it, as firmware does (MAX_RETRANSMIT).
 %%
 -module(lora_mesh_demo_meshtastic).
@@ -196,6 +198,28 @@ handle_info({board_got, Board, #mesh_packet{to = To,
     Answer = case is_known(To) of
                  true -> lora_mesh_fake_node:route_packet(To, Me, Id, route(To));
                  false -> lora_mesh_fake_node:ack_packet(Me, Me, Id, 'MAX_RETRANSMIT')
+             end,
+    [later(fun() -> push(Board, Answer) end) || Director],
+    {noreply, State};
+
+% a teammate asks a node for its telemetry, position or node info
+handle_info({board_got, Board, #mesh_packet{to = To,
+                                            id = Id,
+                                            payload_variant = {decoded, #data{portnum = Port,
+                                                                              payload = Payload,
+                                                                              want_response = true}}}},
+            #state{director = Director} = State) ->
+    say("<- teammate asks ~ts through ~p (~s)", [name(To), Board, Port]),
+    Me = board_num(Board),
+    Answer = case is_known(To) of
+                 true ->
+                     case data_of(To, Port, Payload, State) of
+                         none -> lora_mesh_fake_node:ack_packet(To, Me, Id, 'NO_RESPONSE');
+                         Data -> lora_mesh_fake_node:reply_packet(To, Me, Id, Port,
+                                                                  meshtastic_pb:encode_msg(Data))
+                     end;
+                 false ->
+                     lora_mesh_fake_node:ack_packet(Me, Me, Id, 'MAX_RETRANSMIT')
              end,
     [later(fun() -> push(Board, Answer) end) || Director],
     {noreply, State};
@@ -399,20 +423,22 @@ module_config() ->
      {telemetry, #module_config_telemetry_config{device_update_interval = 900}}].
 
 local_stats_packet(Board) ->
-    Stats = #local_stats{uptime_seconds = 3600 + rand:uniform(600),
-                         channel_utilization = 5.0 + rand:uniform(50) / 10,
-                         air_util_tx = 0.5 + rand:uniform(10) / 10,
-                         num_packets_tx = 40 + rand:uniform(20),
-                         num_packets_rx = 300 + rand:uniform(100),
-                         num_packets_rx_bad = rand:uniform(5),
-                         num_online_nodes = 5,
-                         num_total_nodes = 6},
     Payload = meshtastic_pb:encode_msg(#telemetry{time = now_s(),
-                                                  variant = {local_stats, Stats}},
+                                                  variant = {local_stats, local_stats()}},
                                        telemetry),
     Num = board_num(Board),
     (packet(Num, ?MESH_BROADCAST, new_id(), 'TELEMETRY_APP', Payload, 0.0, 0))
         #mesh_packet{rx_rssi = 0, hop_start = 0, hop_limit = 0}.
+
+local_stats() ->
+    #local_stats{uptime_seconds = 3600 + rand:uniform(600),
+                 channel_utilization = 5.0 + rand:uniform(50) / 10,
+                 air_util_tx = 0.5 + rand:uniform(10) / 10,
+                 num_packets_tx = 40 + rand:uniform(20),
+                 num_packets_rx = 300 + rand:uniform(100),
+                 num_packets_rx_bad = rand:uniform(5),
+                 num_online_nodes = 5,
+                 num_total_nodes = 6}.
 
 node_db(MyNum, LongName) ->
     [node(MyNum, LongName, <<"GW">>, 'HELTEC_V4', 'CLIENT', 101, undefined),
@@ -473,6 +499,51 @@ board_num(hill) -> ?HILL.
 
 board_name(home) -> <<"Home gw">>;
 board_name(hill) -> <<"Hill gw">>.
+
+%% What a node answers when it is asked for something: a record, or none
+data_of(Num, 'NODEINFO_APP', _Asked, _State) ->
+    (node_of(Num))#node_info.user;
+data_of(?TRACKER, 'POSITION_APP', _Asked, #state{lat = Lat, lon = Lon}) ->
+    #position{latitude_i = Lat, longitude_i = Lon, altitude = 85, time = now_s(), precision_bits = 32};
+data_of(Num, 'POSITION_APP', _Asked, _State) ->
+    case node_of(Num) of
+        #node_info{position = undefined} -> none;
+        #node_info{position = Pos} -> Pos#position{time = now_s(), precision_bits = 32}
+    end;
+data_of(Num, 'TELEMETRY_APP', Asked, State) ->
+    #telemetry{variant = {Kind, _}} = meshtastic_pb:decode_msg(Asked, telemetry),
+    case metrics(Kind, Num, State) of
+        none -> none;
+        Metrics -> #telemetry{time = now_s(), variant = {Kind, Metrics}}
+    end;
+data_of(_Num, _Port, _Asked, _State) ->
+    none.
+
+metrics(device_metrics, Num, #state{battery = FarmBattery}) ->
+    #node_info{device_metrics = #device_metrics{battery_level = Battery0}} = node_of(Num),
+    Battery = case Num of
+                  ?FARM -> FarmBattery;
+                  _ -> Battery0
+              end,
+    #device_metrics{battery_level = Battery,
+                    voltage = 3.3 + min(Battery, 100) / 100,
+                    channel_utilization = 5.0 + rand:uniform(50) / 10,
+                    air_util_tx = 0.5 + rand:uniform(10) / 10,
+                    uptime_seconds = 3600 + rand:uniform(600)};
+metrics(environment_metrics, Num, _State) when Num =:= ?HILL_TOP; Num =:= ?FARM ->
+    #environment_metrics{temperature = 20 + rand:uniform(80) / 10,
+                         relative_humidity = 60 + rand:uniform(200) / 10};
+metrics(local_stats, _Num, _State) ->
+    local_stats();
+metrics(_Kind, _Num, _State) ->
+    none.
+
+%% a node as the boards know it, and Dave, whom they meet later
+node_of(Num) ->
+    Nodes = [node(?HILL, board_name(hill), <<"GW">>, 'HELTEC_V4', 'CLIENT', 101, undefined),
+             node(?DAVE, <<"Dave">>, <<"DAVE">>, 'HELTEC_V4', 'CLIENT', 80, undefined)
+             | node_db(?HOME, board_name(home))],
+    lists:keyfind(Num, #node_info.num, Nodes).
 
 %% Everything goes over the hill, and to the tracker by way of the farm;
 %% the answer comes back the same way. One SNR more than nodes in

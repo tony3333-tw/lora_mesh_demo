@@ -11,6 +11,7 @@
 -export([app_packet/5]).
 -export([ack_packet/4]).
 -export([route_packet/4]).
+-export([reply_packet/5]).
 -export([stop/1]).
 
 -include("meshtastic/mesh.hrl").

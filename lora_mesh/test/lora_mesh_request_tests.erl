@@ -25,7 +25,8 @@ parse_test() ->
                                 to = ?SCHOOL,
                                 channel = 0,
                                 timeout_ms = 30000,
-                                args = #{<<"text">> := <<"hi">>}}},
+                                text = <<"hi">>,
+                                what = undefined}},
                  parse("{\"ref\":\"a1\",\"type\":\"text\",\"to\":\"!0c0c0c0c\",\"text\":\"hi\"}")),
     ?assertMatch({ok, #mesh_req{bridge = home, channel = 1, timeout_ms = 5000}},
                  parse("{\"ref\":\"a1\",\"type\":\"text\",\"bridge\":\"home\",\"channel\":1,\"timeout\":5}")).
@@ -52,6 +53,30 @@ ref_test() ->
     ?assertEqual({error, no_ref}, parse("{\"type\":\"text\"}")),
     ?assertMatch({error, _}, parse("not json")).
 
+%% #mesh_answer{} -> the JSON of mesh/resp/<ref>: what lora_mesh/README.md says
+encode_test() ->
+    Json = fun(Answer) -> json:decode(lora_mesh_connector_mqtt:encode_answer(Answer)) end,
+    Base = #mesh_answer{ref = <<"a1">>, type = <<"text">>, bridge = home, to = <<"!0c0c0c0c">>},
+    ?assertEqual(#{<<"ref">> => <<"a1">>, <<"ok">> => true, <<"type">> => <<"text">>,
+                   <<"bridge">> => <<"home">>, <<"to">> => <<"!0c0c0c0c">>,
+                   <<"from">> => <<"!0c0c0c0c">>, <<"ack">> => <<"received">>},
+                 Json(Base#mesh_answer{from = <<"!0c0c0c0c">>, ack = received})),
+    ?assertEqual(#{<<"ref">> => <<"a1">>, <<"ok">> => false, <<"error">> => <<"bad_to">>},
+                 Json(#mesh_answer{ref = <<"a1">>, error = bad_to})),
+    %% a hop always has both fields, and an empty way back is shown
+    ?assertMatch(#{<<"towards">> := [#{<<"id">> := null, <<"snr">> := null},
+                                     #{<<"id">> := <<"!0c0c0c0c">>, <<"snr">> := 5.0}],
+                   <<"back">> := []},
+                 Json(Base#mesh_answer{towards = [#mesh_hop{}, #mesh_hop{id = <<"!0c0c0c0c">>, snr = 5.0}],
+                                       back = []})),
+    %% the node's data stands beside the other fields, not under "data"
+    Data = Json(Base#mesh_answer{what = <<"telemetry">>, rx_snr = 7.5, rx_rssi = -90,
+                                 data = #{telemetry => #{device_metrics => #{battery_level => 95}}}}),
+    ?assertMatch(#{<<"what">> := <<"telemetry">>, <<"rx_snr">> := 7.5, <<"rx_rssi">> := -90,
+                   <<"telemetry">> := #{<<"device_metrics">> := #{<<"battery_level">> := 95}}},
+                 Data),
+    ?assertNot(maps:is_key(<<"data">>, Data)).
+
 %%====================================================================
 %% A bridge and a fake node
 %%====================================================================
@@ -62,10 +87,10 @@ received_test_() ->
                       [ack(?MY_NUM, Id, 'NONE'), ack(To, Id, 'NONE')]
               end,
               fun() ->
-                      ok = ask(#{}),
-                      ?assertEqual(#{ref => <<"a1">>, ok => true, type => <<"text">>,
-                                     to => <<"!0c0c0c0c">>, from => <<"!0c0c0c0c">>,
-                                     bridge => home, ack => received},
+                      ok = ask(text()),
+                      ?assertEqual(#mesh_answer{ref = <<"a1">>, type = <<"text">>,
+                                                to = <<"!0c0c0c0c">>, from = <<"!0c0c0c0c">>,
+                                                bridge = home, ack = received},
                                    answer()),
                       %% answered once, and the timer is gone
                       ?assertEqual(none, answer(1500))
@@ -74,15 +99,15 @@ received_test_() ->
 relayed_test_() ->
     with_node(fun(#mesh_packet{id = Id}) -> [ack(?MY_NUM, Id, 'NONE')] end,
               fun() ->
-                      ok = ask(#{}),
-                      ?assertMatch(#{ok := true, ack := relayed}, answer())
+                      ok = ask(text()),
+                      ?assertMatch(#mesh_answer{error = undefined, ack = relayed}, answer())
               end).
 
 error_test_() ->
     with_node(fun(#mesh_packet{id = Id}) -> [ack(?MY_NUM, Id, 'MAX_RETRANSMIT')] end,
               fun() ->
-                      ok = ask(#{}),
-                      ?assertMatch(#{ok := false, error := 'MAX_RETRANSMIT'}, answer())
+                      ok = ask(text()),
+                      ?assertMatch(#mesh_answer{error = 'MAX_RETRANSMIT'}, answer())
               end).
 
 timeout_test_() ->
@@ -91,8 +116,8 @@ timeout_test_() ->
                       [ack(To, Id bxor 1, 'NONE'), ack(16#0a0b0c0d, Id, 'NONE')]
               end,
               fun() ->
-                      ok = ask(#{}),
-                      ?assertMatch(#{ref := <<"a1">>, ok := false, error := timeout}, answer())
+                      ok = ask(text()),
+                      ?assertMatch(#mesh_answer{ref = <<"a1">>, error = timeout}, answer())
               end).
 
 %% Hill top is in between; the ACK that comes first is not the answer
@@ -107,14 +132,15 @@ traceroute_test_() ->
                                                       snr_back = [-12, 41]})]
               end,
               fun() ->
-                      ok = ask(#{type => <<"traceroute">>, args => #{}, hop_limit => 5}),
-                      ?assertEqual(#{ref => <<"a1">>, ok => true, type => <<"traceroute">>,
-                                     to => <<"!0c0c0c0c">>, from => <<"!0c0c0c0c">>,
-                                     bridge => home, my_id => lora_mesh_node:node_id(?MY_NUM),
-                                     towards => [#{id => <<"!0a0b0c0d">>, snr => 9.5},
-                                                 #{id => <<"!0c0c0c0c">>, snr => -3.5}],
-                                     back => [#{id => <<"!0a0b0c0d">>, snr => -3.0},
-                                              #{id => lora_mesh_node:node_id(?MY_NUM), snr => 10.25}]},
+                      ok = ask((traceroute())#mesh_req{hop_limit = 5}),
+                      MyId = lora_mesh_node:node_id(?MY_NUM),
+                      ?assertEqual(#mesh_answer{ref = <<"a1">>, type = <<"traceroute">>,
+                                                to = <<"!0c0c0c0c">>, from = <<"!0c0c0c0c">>,
+                                                bridge = home, my_id = MyId,
+                                                towards = [#mesh_hop{id = <<"!0a0b0c0d">>, snr = 9.5},
+                                                           #mesh_hop{id = <<"!0c0c0c0c">>, snr = -3.5}],
+                                                back = [#mesh_hop{id = <<"!0a0b0c0d">>, snr = -3.0},
+                                                        #mesh_hop{id = MyId, snr = 10.25}]},
                                    answer())
               end).
 
@@ -125,19 +151,96 @@ unknown_hops_test_() ->
                                                       snr_towards = [-128, 20]})]
               end,
               fun() ->
-                      ok = ask(#{type => <<"traceroute">>, args => #{}}),
-                      ?assertMatch(#{ok := true,
-                                     towards := [#{id := undefined, snr := undefined},
-                                                 #{id := <<"!0c0c0c0c">>, snr := 5.0}],
-                                     back := []},
+                      ok = ask(traceroute()),
+                      ?assertMatch(#mesh_answer{error = undefined,
+                                                towards = [#mesh_hop{id = undefined, snr = undefined},
+                                                           #mesh_hop{id = <<"!0c0c0c0c">>, snr = 5.0}],
+                                                back = []},
                                    answer())
               end).
 
 too_soon_test_() ->
     with_node(fun(#mesh_packet{id = Id}) -> [ack(?MY_NUM, Id, 'RATE_LIMIT_EXCEEDED')] end,
               fun() ->
-                      ok = ask(#{type => <<"traceroute">>, args => #{}}),
-                      ?assertMatch(#{ok := false, error := 'RATE_LIMIT_EXCEEDED'}, answer())
+                      ok = ask(traceroute()),
+                      ?assertMatch(#mesh_answer{error = 'RATE_LIMIT_EXCEEDED'}, answer())
+              end).
+
+%% what we ask for goes out as the right packet, with our own data in it,
+%% and what comes back is the same as in mesh/packet
+telemetry_test_() ->
+    with_node(fun(#mesh_packet{id = Id, to = To,
+                               payload_variant = {decoded, #data{portnum = 'TELEMETRY_APP',
+                                                                 payload = Payload,
+                                                                 want_response = true}}}) ->
+                      #telemetry{variant = {device_metrics, #device_metrics{battery_level = 101}}} =
+                          meshtastic_pb:decode_msg(Payload, telemetry),
+                      Metrics = #device_metrics{battery_level = 74, voltage = 4.0},
+                      [ack(To, Id, 'NONE'),
+                       data(To, Id, 'TELEMETRY_APP', #telemetry{variant = {device_metrics, Metrics}})]
+              end,
+              fun() ->
+                      ok = ask(what(<<"telemetry">>)),
+                      Metrics = #{battery_level => 74, voltage => 4.0},
+                      ?assertEqual(#mesh_answer{ref = <<"a1">>, type = <<"request">>,
+                                                what = <<"telemetry">>, bridge = home,
+                                                to = <<"!0c0c0c0c">>, from = <<"!0c0c0c0c">>,
+                                                rx_snr = 7.5, rx_rssi = -90,
+                                                data = #{telemetry => #{device_metrics => Metrics}}},
+                                   answer())
+              end).
+
+telemetry_kinds_test_() ->
+    with_node(fun(#mesh_packet{payload_variant = {decoded, #data{payload = Payload}}}) ->
+                      #telemetry{variant = {Kind, _}} = meshtastic_pb:decode_msg(Payload, telemetry),
+                      asked ! {kind, Kind},
+                      []
+              end,
+              fun() ->
+                      register(asked, self()),
+                      Kinds = [begin
+                                   ok = ask(what(What)),
+                                   receive {kind, Kind} -> Kind after 5000 -> none end
+                               end
+                               || What <- [<<"environment">>, <<"power">>, <<"local_stats">>]],
+                      unregister(asked),
+                      ?assertEqual([environment_metrics, power_metrics, local_stats], Kinds)
+              end).
+
+position_and_nodeinfo_test_() ->
+    with_node(fun(#mesh_packet{id = Id, to = To,
+                               payload_variant = {decoded, #data{portnum = Port, payload = Payload}}}) ->
+                      case Port of
+                          'POSITION_APP' ->
+                              [data(To, Id, Port, #position{latitude_i = 241460000, longitude_i = 1206790000})];
+                          'NODEINFO_APP' ->
+                              %% our own name goes with the question
+                              #user{long_name = <<"Home gw">>} = meshtastic_pb:decode_msg(Payload, user),
+                              [data(To, Id, Port, #user{long_name = <<"School">>})]
+                      end
+              end,
+              fun() ->
+                      ok = ask(what(<<"position">>)),
+                      ?assertMatch(#mesh_answer{error = undefined,
+                                                data = #{position := #{latitude := 24.146,
+                                                                       longitude := 120.679}}},
+                                   answer()),
+                      ok = ask(what(<<"nodeinfo">>)),
+                      ?assertMatch(#mesh_answer{error = undefined,
+                                                data = #{user := #{long_name := <<"School">>}}},
+                                   answer())
+              end).
+
+%% it has the question but does not answer: not the same as "nobody there"
+no_reply_test_() ->
+    with_node(fun(#mesh_packet{id = Id, to = To}) -> [ack(To, Id, 'NONE')] end,
+              fun() ->
+                      ok = ask(what(<<"position">>)),
+                      ?assertMatch(#mesh_answer{what = <<"position">>, error = no_reply}, answer()),
+                      ok = ask(what(<<"weather">>)),
+                      ?assertMatch(#mesh_answer{error = unknown_what}, answer()),
+                      ok = ask(what(undefined)),
+                      ?assertMatch(#mesh_answer{error = unknown_what}, answer())
               end).
 
 %% two at once: each ACK finds its own request
@@ -149,36 +252,36 @@ two_requests_test_() ->
                       end
               end,
               fun() ->
-                      ok = ask(#{ref => <<"slow">>}),
-                      ok = ask(#{ref => <<"fast">>, to => 16#0a0b0c0d}),
-                      ?assertMatch(#{ref := <<"fast">>, ok := true}, answer()),
-                      ?assertMatch(#{ref := <<"slow">>, error := timeout}, answer())
+                      ok = ask((text())#mesh_req{ref = <<"slow">>}),
+                      ok = ask((text())#mesh_req{ref = <<"fast">>, to = 16#0a0b0c0d}),
+                      ?assertMatch(#mesh_answer{ref = <<"fast">>, error = undefined}, answer()),
+                      ?assertMatch(#mesh_answer{ref = <<"slow">>, error = timeout}, answer())
               end).
 
 not_sent_test_() ->
     with_node(fun(_) -> [] end,
               fun() ->
-                      ok = ask(#{args => #{}}),
-                      ?assertMatch(#{error := no_text}, answer()),
-                      ok = ask(#{to => ?MESH_BROADCAST}),
-                      ?assertMatch(#{error := no_destination}, answer()),
-                      ok = ask(#{args => #{<<"text">> => binary:copy(<<"x">>, 234)}}),
-                      ?assertMatch(#{error := too_long}, answer()),
-                      ok = ask(#{type => <<"dance">>}),
-                      ?assertMatch(#{error := unknown_type}, answer()),
-                      ?assertEqual({error, no_bridge}, ask(#{bridge => barn})),
-                      ?assertEqual({error, not_supported},
-                                   ask(#{to => lora_mesh_meshcore:num_from_hex(<<"a1a2a3a4a5a6">>)}))
+                      ok = ask((text())#mesh_req{text = undefined}),
+                      ?assertMatch(#mesh_answer{error = no_text}, answer()),
+                      ok = ask((text())#mesh_req{to = ?MESH_BROADCAST}),
+                      ?assertMatch(#mesh_answer{error = no_destination}, answer()),
+                      ok = ask((text())#mesh_req{text = binary:copy(<<"x">>, 234)}),
+                      ?assertMatch(#mesh_answer{error = too_long}, answer()),
+                      ok = ask((text())#mesh_req{type = <<"dance">>}),
+                      ?assertMatch(#mesh_answer{error = unknown_type}, answer()),
+                      ?assertEqual({error, no_bridge}, ask((text())#mesh_req{bridge = barn})),
+                      MeshCore = lora_mesh_meshcore:num_from_hex(<<"a1a2a3a4a5a6">>),
+                      ?assertEqual({error, not_supported}, ask((text())#mesh_req{to = MeshCore}))
               end).
 
 %% the radio goes away while a request waits
 disconnected_test_() ->
     with_node(fun(_) -> exit(normal) end,
               fun() ->
-                      ok = ask(#{timeout_ms => 10000}),
-                      ?assertMatch(#{ok := false, error := disconnected}, answer()),
-                      ok = ask(#{}),
-                      ?assertMatch(#{ok := false, error := not_connected}, answer())
+                      ok = ask((text())#mesh_req{timeout_ms = 10000}),
+                      ?assertMatch(#mesh_answer{error = disconnected}, answer()),
+                      ok = ask(text()),
+                      ?assertMatch(#mesh_answer{error = not_connected}, answer())
               end).
 
 %%====================================================================
@@ -199,7 +302,10 @@ with_node(Answer, Test) ->
              {ok, Scope} = pg:start_link(?PG_SCOPE),
              {ok, Reg} = lora_mesh_registry:start_link(#{notify => undefined}),
              {ok, Router} = lora_mesh_router:start_link(#{dedup_ms => 10, subscriber => self()}),
-             {ok, Port} = lora_mesh_fake_node:start(home, [], Answer),
+             Me = #node_info{num = ?MY_NUM,
+                             user = #user{long_name = <<"Home gw">>},
+                             device_metrics = #device_metrics{battery_level = 101}},
+             {ok, Port} = lora_mesh_fake_node:start(home, [{node_info, Me}], Answer),
              {ok, Bridge} = lora_mesh_node:start_link(#{id => home, host => "127.0.0.1", port => Port}),
              receive {bridge, home, {status, #{connected := true}}} -> ok
              after 5000 -> error(not_connected)
@@ -209,18 +315,24 @@ with_node(Answer, Test) ->
              end
      end}.
 
-ask(Changes) ->
-    Req = #mesh_req{ref = maps:get(ref, Changes, <<"a1">>),
-                    type = maps:get(type, Changes, <<"text">>),
-                    bridge = maps:get(bridge, Changes, any),
-                    to = maps:get(to, Changes, ?SCHOOL),
-                    hop_limit = maps:get(hop_limit, Changes, 3),
-                    timeout_ms = maps:get(timeout_ms, Changes, 1000),
-                    args = maps:get(args, Changes, #{<<"text">> => <<"hi">>})},
+ask(#mesh_req{} = Req) ->
     lora_mesh_node:request(Req).
 
 ack(From, Id, Reason) ->
     lora_mesh_fake_node:ack_packet(From, ?MY_NUM, Id, Reason).
+
+data(From, Id, Port, Rec) ->
+    lora_mesh_fake_node:reply_packet(From, ?MY_NUM, Id, Port, meshtastic_pb:encode_msg(Rec)).
+
+%% requests to School, one second to answer
+text() ->
+    #mesh_req{ref = <<"a1">>, type = <<"text">>, to = ?SCHOOL, timeout_ms = 1000, text = <<"hi">>}.
+
+traceroute() ->
+    (text())#mesh_req{type = <<"traceroute">>, text = undefined}.
+
+what(What) ->
+    (text())#mesh_req{type = <<"request">>, text = undefined, what = What}.
 
 route(From, Id, Route) ->
     lora_mesh_fake_node:route_packet(From, ?MY_NUM, Id, Route).
@@ -229,6 +341,6 @@ answer() ->
     answer(5000).
 
 answer(Ms) ->
-    receive {answer, Map} -> Map
+    receive {answer, #mesh_answer{} = Answer} -> Answer
     after Ms -> none
     end.

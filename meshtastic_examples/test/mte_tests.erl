@@ -94,6 +94,28 @@ traceroute_test() ->
     ?assertEqual(nomatch, binary:match(Short, <<"back to us">>)),
     ?assertEqual(Short, iolist_to_binary(mtl_traceroute:lines(Answer#{<<"back">> := []}, Names))).
 
+request_test() ->
+    Both = fun(Answer) ->
+                   Text = iolist_to_binary(mte_request:lines(Answer)),
+                   ?assertEqual(Text, iolist_to_binary(mtl_request:lines(Answer))),
+                   Text
+           end,
+    ?assertEqual(<<"Telemetry received:\nBattery level: 95%\nVoltage: 4.25 V\n">>,
+                 Both(#{<<"telemetry">> => #{<<"time">> => 1,
+                                             <<"device_metrics">> => #{<<"battery_level">> => 95,
+                                                                       <<"voltage">> => 4.25}}})),
+    ?assertEqual(<<"Telemetry received:\nenvironment_metrics:\n"
+                   "  relative_humidity: 61.00\n  temperature: 22.70\n">>,
+                 Both(#{<<"telemetry">> => #{<<"environment_metrics">> =>
+                                                 #{<<"temperature">> => 22.700000762939453,
+                                                   <<"relative_humidity">> => 61.0}}})),
+    ?assertEqual(<<"Position received: (24.146, 120.679) 85m full precision\n">>,
+                 Both(#{<<"position">> => #{<<"latitude">> => 24.146, <<"longitude">> => 120.679,
+                                            <<"altitude">> => 85, <<"precision_bits">> => 32}})),
+    ?assertEqual(<<"Position received: (unknown) position disabled\n">>, Both(#{<<"position">> => #{}})),
+    ?assertMatch(<<"Node info received:\n", _/binary>>,
+                 Both(#{<<"user">> => #{<<"long_name">> => <<"School">>}})).
+
 compact_test() ->
     Full = mtp:decode(mtp:encode(#{to => 5, decoded => #{portnum => 'TEXT_MESSAGE_APP'}},
                                  mesh_packet),
