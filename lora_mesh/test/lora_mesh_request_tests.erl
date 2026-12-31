@@ -39,6 +39,7 @@ mistakes_test() ->
     ?assertEqual({error, <<"a1">>, bad_to}, Req("\"to\":8589934592")),
     ?assertEqual({error, <<"a1">>, bad_channel}, Req("\"channel\":8")),
     ?assertEqual({error, <<"a1">>, bad_timeout}, Req("\"timeout\":0")),
+    ?assertEqual({error, <<"a1">>, bad_hop_limit}, Req("\"hop_limit\":8")),
     ?assertEqual({error, <<"a1">>, bad_timeout}, Req("\"timeout\":301")),
     ?assertEqual({error, <<"a1">>, no_bridge}, Req("\"bridge\":\"no_such_bridge_xyz\"")).
 
@@ -92,6 +93,51 @@ timeout_test_() ->
               fun() ->
                       ok = ask(#{}),
                       ?assertMatch(#{ref := <<"a1">>, ok := false, error := timeout}, answer())
+              end).
+
+%% Hill top is in between; the ACK that comes first is not the answer
+traceroute_test_() ->
+    with_node(fun(#mesh_packet{id = Id, to = To, hop_limit = 5,
+                               payload_variant = {decoded, #data{portnum = 'TRACEROUTE_APP',
+                                                                 want_response = true}}}) ->
+                      [ack(To, Id, 'NONE'),
+                       route(To, Id, #route_discovery{route = [16#0a0b0c0d],
+                                                      snr_towards = [38, -14],
+                                                      route_back = [16#0a0b0c0d],
+                                                      snr_back = [-12, 41]})]
+              end,
+              fun() ->
+                      ok = ask(#{type => <<"traceroute">>, args => #{}, hop_limit => 5}),
+                      ?assertEqual(#{ref => <<"a1">>, ok => true, type => <<"traceroute">>,
+                                     to => <<"!0c0c0c0c">>, from => <<"!0c0c0c0c">>,
+                                     bridge => home, my_id => lora_mesh_node:node_id(?MY_NUM),
+                                     towards => [#{id => <<"!0a0b0c0d">>, snr => 9.5},
+                                                 #{id => <<"!0c0c0c0c">>, snr => -3.5}],
+                                     back => [#{id => <<"!0a0b0c0d">>, snr => -3.0},
+                                              #{id => lora_mesh_node:node_id(?MY_NUM), snr => 10.25}]},
+                                   answer())
+              end).
+
+%% a node in between that did not say who it is, and no way back
+unknown_hops_test_() ->
+    with_node(fun(#mesh_packet{id = Id, to = To}) ->
+                      [route(To, Id, #route_discovery{route = [?MESH_BROADCAST],
+                                                      snr_towards = [-128, 20]})]
+              end,
+              fun() ->
+                      ok = ask(#{type => <<"traceroute">>, args => #{}}),
+                      ?assertMatch(#{ok := true,
+                                     towards := [#{id := undefined, snr := undefined},
+                                                 #{id := <<"!0c0c0c0c">>, snr := 5.0}],
+                                     back := []},
+                                   answer())
+              end).
+
+too_soon_test_() ->
+    with_node(fun(#mesh_packet{id = Id}) -> [ack(?MY_NUM, Id, 'RATE_LIMIT_EXCEEDED')] end,
+              fun() ->
+                      ok = ask(#{type => <<"traceroute">>, args => #{}}),
+                      ?assertMatch(#{ok := false, error := 'RATE_LIMIT_EXCEEDED'}, answer())
               end).
 
 %% two at once: each ACK finds its own request
@@ -168,12 +214,16 @@ ask(Changes) ->
                     type = maps:get(type, Changes, <<"text">>),
                     bridge = maps:get(bridge, Changes, any),
                     to = maps:get(to, Changes, ?SCHOOL),
+                    hop_limit = maps:get(hop_limit, Changes, 3),
                     timeout_ms = maps:get(timeout_ms, Changes, 1000),
                     args = maps:get(args, Changes, #{<<"text">> => <<"hi">>})},
     lora_mesh_node:request(Req).
 
 ack(From, Id, Reason) ->
     lora_mesh_fake_node:ack_packet(From, ?MY_NUM, Id, Reason).
+
+route(From, Id, Route) ->
+    lora_mesh_fake_node:route_packet(From, ?MY_NUM, Id, Route).
 
 answer() ->
     answer(5000).

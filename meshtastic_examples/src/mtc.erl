@@ -35,7 +35,7 @@
 %%   maps:get(<<"text">>, Rx),
 %%   mtc:disconnect(C).
 %%
-%% More requests (traceroute, telemetry, ...) and admin (lora_mesh 0.4.4)
+%% More requests (telemetry, position, ...) and admin (lora_mesh 0.4.4)
 %% are still to come; see README.md.
 %%
 -module(mtc).
@@ -337,8 +337,10 @@ send_text(#{conn := Conn, prefix := Prefix}, Text, Opts) ->
 %% Ask lora_mesh to send something and wait for the answer (mesh/req and
 %% mesh/resp/<ref>, lora_mesh 0.4.3), like iface.sendText(wantAck=True)
 %% and iface.waitForAckNak(). Type and its Fields:
-%%   <<"text">>   #{<<"text">> => T}   a direct message; answer: its ACK
+%%   <<"text">>         #{<<"text">> => T}   a direct message; answer: its ACK
+%%   <<"traceroute">>   #{}                  answer: the way there and back
 %% Opts: to => Id, channel => N, bridge => Name as for send_text/3, and
+%%   hop_limit => N  how many times it may be repeated on its way (3)
 %%   timeout => S    how long lora_mesh waits for the answer (30)
 %%
 %%   {ok, Answer}      the answer, a JSON map
@@ -371,6 +373,7 @@ req(Ref, Type, Opts) ->
     Base = #{<<"ref">> => Ref,
              <<"type">> => Type,
              <<"channel">> => maps:get(channel, Opts, 0),
+             <<"hop_limit">> => maps:get(hop_limit, Opts, 3),
              <<"timeout">> => maps:get(timeout, Opts, 30)},
     maps:merge(Base,
                maps:from_list([{atom_to_binary(Key), unicode:characters_to_binary(maps:get(Key, Opts))}

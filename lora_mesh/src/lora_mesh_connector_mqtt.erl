@@ -365,6 +365,7 @@ req(Ref, Cmd) ->
                 bridge = req_bridge(Cmd),
                 to = req_to(Cmd),
                 channel = req_channel(Cmd),
+                hop_limit = req_hop_limit(Cmd),
                 timeout_ms = req_timeout(Cmd) * 1000,
                 args = Cmd}}
     catch
@@ -405,6 +406,12 @@ req_channel(Cmd) ->
     case maps:get(<<"channel">>, Cmd, 0) of
         Channel when is_integer(Channel), Channel >= 0, Channel =< 7 -> Channel;
         _ -> throw(bad_channel)
+    end.
+
+req_hop_limit(Cmd) ->
+    case maps:get(<<"hop_limit">>, Cmd, ?MESH_HOP_LIMIT) of
+        Hops when is_integer(Hops), Hops >= 1, Hops =< 7 -> Hops;
+        _ -> throw(bad_hop_limit)
     end.
 
 req_timeout(Cmd) ->

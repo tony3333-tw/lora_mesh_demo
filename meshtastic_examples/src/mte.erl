@@ -16,7 +16,7 @@
 %%            --username U --password W
 %%   what:    -d/--dest NODE  -m/--message TEXT  -c/--channel N
 %%            --bridge ID  --seconds S  --wait S  --every S  --all
-%%            --timeout S
+%%            --timeout S  --hop-limit N
 %%   output:  --json  --raw  --log FILE  --counts  --topic T1,T2
 %%   decode:  --type MSG  --hex HEX  --base64 B64
 %%
@@ -30,6 +30,8 @@
          {"autoresponder", mte_autoresponder, mtl_autoresponder, "autoresponder.py, send-secondary.py"},
          {"chat", mte_chat, mtl_chat, "send-and-receive.py"},
          {"dm", mte_dm, mtl_dm, "send-direct-message.py"},
+         {"traceroute", mte_traceroute, mtl_traceroute,
+          "send-traceroute-simple.py, print-traceroute.py"},
          {"nodedb", mte_nodedb, mtl_nodedb, "print-nodedb.py"},
          {"packets", mte_packets, mtl_packets,
           "print-packets.py, print-packets-basic.py, print-packets-json.py,\n"
@@ -118,6 +120,7 @@ options([C, V | Rest], Opts) when C =:= "-c"; C =:= "--channel" ->
 options(["--seconds", V | Rest], Opts) -> options(Rest, Opts#{seconds => int(V)});
 options(["--wait", V | Rest], Opts) -> options(Rest, Opts#{wait => int(V)});
 options(["--timeout", V | Rest], Opts) -> options(Rest, Opts#{timeout => int(V)});
+options(["--hop-limit", V | Rest], Opts) -> options(Rest, Opts#{hop_limit => int(V)});
 options(["--topic", V | Rest], Opts) -> options(Rest, Opts#{topics => string:lexemes(V, ",")});
 options(["--type", V | Rest], Opts) -> options(Rest, Opts#{type => V});
 options(["--hex", V | Rest], Opts) -> options(Rest, Opts#{hex => V});

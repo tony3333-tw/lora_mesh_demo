@@ -44,7 +44,7 @@
 %%
 %% Every few seconds something happens on air; anything a teammate sends
 %% is printed by the director, and a node that gets a direct message
-%% sends its ACK and answers "got it: ...". Nobody has any other node
+%% sends its ACK and answers "got it: ...". Every node answers a traceroute. Nobody has any other node
 %% number: the board gives up on it, as firmware does (MAX_RETRANSMIT).
 %%
 -module(lora_mesh_demo_meshtastic).
@@ -184,6 +184,20 @@ handle_info({board_got, Board, #mesh_packet{to = To,
             say("<- teammate sent to ~ts through ~p: ~ts (the director answers)",
                 [name(To), Board, Text])
     end,
+    {noreply, State};
+
+% a teammate asks for the route to a node
+handle_info({board_got, Board, #mesh_packet{to = To,
+                                            id = Id,
+                                            payload_variant = {decoded, #data{portnum = 'TRACEROUTE_APP'}}}},
+            #state{director = Director} = State) ->
+    say("<- teammate traces the route to ~ts through ~p", [name(To), Board]),
+    Me = board_num(Board),
+    Answer = case is_known(To) of
+                 true -> lora_mesh_fake_node:route_packet(To, Me, Id, route(To));
+                 false -> lora_mesh_fake_node:ack_packet(Me, Me, Id, 'MAX_RETRANSMIT')
+             end,
+    [later(fun() -> push(Board, Answer) end) || Director],
     {noreply, State};
 
 handle_info({'EXIT', _Pid, _Reason}, State) ->
@@ -459,6 +473,23 @@ board_num(hill) -> ?HILL.
 
 board_name(home) -> <<"Home gw">>;
 board_name(hill) -> <<"Hill gw">>.
+
+%% Everything goes over the hill, and to the tracker by way of the farm;
+%% the answer comes back the same way. One SNR more than nodes in
+%% between: the last one is how well the end of the way heard it.
+route(To) ->
+    Between = case To of
+                  ?TRACKER -> [?HILL_TOP, ?FARM];
+                  ?SCHOOL -> [?HILL_TOP];
+                  ?FARM -> [?HILL_TOP];
+                  ?DAVE -> [?HILL_TOP];
+                  _ -> []
+              end,
+    Snrs = fun() -> [rand:uniform(80) - 36 || _ <- [end_of_way | Between]] end,    % dB * 4
+    #route_discovery{route = Between,
+                     snr_towards = Snrs(),
+                     route_back = lists:reverse(Between),
+                     snr_back = Snrs()}.
 
 %% the nodes of this mesh, the two boards included
 is_known(Num) ->

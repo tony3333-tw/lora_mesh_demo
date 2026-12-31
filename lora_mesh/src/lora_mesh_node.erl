@@ -365,7 +365,7 @@ handle_variant(_Other, State) ->
 start_request(Req, #state{ready = Ready} = State) when Ready =/= true ->
     reply(Req, {error, not_connected}, State),
     State;
-start_request(#mesh_req{to = To, channel = Channel, timeout_ms = Ms} = Req,
+start_request(#mesh_req{to = To, channel = Channel, hop_limit = HopLimit, timeout_ms = Ms} = Req,
               #state{pending = Pending} = State) ->
     case lora_mesh_request:data(Req) of
         {ok, Data} ->
@@ -373,7 +373,7 @@ start_request(#mesh_req{to = To, channel = Channel, timeout_ms = Ms} = Req,
             Packet = #mesh_packet{to = To,
                                   channel = Channel,
                                   id = PacketId,
-                                  hop_limit = ?MESH_HOP_LIMIT,
+                                  hop_limit = HopLimit,
                                   want_ack = To =/= ?MESH_BROADCAST,
                                   payload_variant = {decoded, Data}},
             case send_to_radio(State, {packet, Packet}) of

@@ -87,6 +87,7 @@
     bridge = any           :: any | atom(),
     to = 16#FFFFFFFF       :: non_neg_integer(),
     channel = 0            :: non_neg_integer(),
+    hop_limit = 3          :: 1..7,                  % how many times it may be repeated
     timeout_ms = 30000     :: pos_integer(),
     args = #{}             :: map()}).               % the whole JSON, for the type's own fields
 

@@ -148,6 +148,22 @@ handle_info(poll, #state{field = Field, barn = Barn, seen = Seen} = State) ->
     erlang:send_after(?POLL_MS, self(), poll),
     {noreply, State#state{seen = Seen2}};
 
+% a teammate asks for the route to a Meshtastic node: Tower is in between
+handle_info({tastic_sent, #mesh_packet{to = To, id = Id,
+                                       payload_variant = {decoded, #data{portnum = 'TRACEROUTE_APP'}}}},
+            #state{tastic = Tastic} = State) ->
+    say("<- teammate traces the route to ~ts on Meshtastic", [tastic_name(To)]),
+    {Between, Snrs} = case To of
+                          ?TOWER -> {[], [38]};
+                          _ -> {[?TOWER], [38, -14]}
+                      end,
+    Route = #route_discovery{route = Between, snr_towards = Snrs,
+                             route_back = Between, snr_back = lists:reverse(Snrs)},
+    reply_later(fun() ->
+                        Tastic ! {push, {packet, lora_mesh_fake_node:route_packet(To, ?HOME_NODE, Id, Route)}}
+                end),
+    {noreply, State};
+
 % what teammates sent through the Meshtastic node
 handle_info({tastic_sent, #mesh_packet{to = To, id = Id, want_ack = WantAck, payload_variant = {decoded, #data{payload = Text}}}},
             #state{tastic = Tastic} = State) ->

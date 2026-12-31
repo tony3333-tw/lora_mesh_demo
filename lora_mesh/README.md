@@ -11,7 +11,7 @@ Meshtastic and MeshCore **bridges, router and node registry** in Erlang, written
   serial or Wi-Fi: text messages (direct and channel) and contacts, into the same router, registry and MQTT
   topics. See [MeshCore](#meshcore).
 - **0.4.3, requests:** send something and get the answer back (`mesh/req`, `mesh/resp/<ref>`): so far, a
-  direct message and its ACK. See [Requests](#requests).
+  direct message and its ACK, and a traceroute. See [Requests](#requests).
 - **0.4.0, more on MQTT:** every packet (`mesh/packet/<from>`), each bridge's radio
   (`mesh/bridge/<id>/info`), whether each bridge and lora_mesh itself are connected
   (`mesh/bridge/<id>/status`, `mesh/status`). See [MQTT](#mqtt).
@@ -154,15 +154,32 @@ mesh/resp/a1  {"ref":"a1","ok":true,"type":"text","to":"!0c0c0c0c","from":"!0c0c
 | Field | |
 |---|---|
 | `ref` | required: a name you choose, so you know your own answer. Letters, digits, `-`, `_`, `.`; 64 at most. Subscribe to `mesh/resp/<ref>` **before** you send |
-| `type` | required: `"text"`, a direct message; its answer is the ACK |
-| `to`, `channel`, `bridge` | as in `mesh/tx`; `to` is required for `"text"` |
+| `type` | required: `"text"`, a direct message, or `"traceroute"`, the way to a node |
+| `to`, `channel`, `bridge` | as in `mesh/tx`; `to` is required |
+| `text` | the message, for `"text"` |
+| `hop_limit` | how many times the mesh may repeat it: 1 to 7, 3 if not given |
 | `timeout` | seconds to wait for the answer: 1 to 300, 30 if not given |
 
-`"ack": "received"` means the node itself confirmed the message. `"ack": "relayed"` means that when the time
+**`"text"`** is answered by the ACK. `"ack": "received"` means the node itself confirmed the message. `"ack": "relayed"` means that when the time
 was up, our radio had only heard another node repeat it: it may have arrived.
 
+**`"traceroute"`** is answered by the way there and the way back:
+
+```
+mesh/req      {"ref":"a2","type":"traceroute","to":"!0c0c0c0c"}
+mesh/resp/a2  {"ref":"a2","ok":true,"type":"traceroute","to":"!0c0c0c0c","from":"!0c0c0c0c","bridge":"home",
+               "my_id":"!0600d1e5",
+               "towards":[{"id":"!0a0b0c0d","snr":9.5},{"id":"!0c0c0c0c","snr":-3.5}],
+               "back":[{"id":"!0a0b0c0d","snr":-3.0},{"id":"!0600d1e5","snr":10.25}]}
+```
+
+Read each entry as "this node heard it, this well" (SNR in dB). `my_id` is our own radio, where the way starts
+and ends. `"snr": null` means not known; `"id": null` is a node that passed it on without saying who it is; `back`
+is `[]` if the radios did not record the way back.
+
 If it does not work: `{"ref":"a1","ok":false,"error":"timeout", ...}`. Errors in capitals come from the
-Meshtastic firmware, such as `MAX_RETRANSMIT` (nobody confirmed it) or `NO_CHANNEL`. The others are lora_mesh's:
+Meshtastic firmware, such as `MAX_RETRANSMIT` (nobody confirmed it) or `RATE_LIMIT_EXCEEDED`
+(asked again too soon: a radio takes one text per 2 s and one traceroute per 30 s). The others are lora_mesh's:
 
 | `error` | |
 |---|---|
@@ -170,7 +187,7 @@ Meshtastic firmware, such as `MAX_RETRANSMIT` (nobody confirmed it) or `NO_CHANN
 | `not_connected`, `disconnected` | the bridge has no radio now; it lost the radio while waiting |
 | `no_bridge` | no such bridge, or none at all |
 | `not_supported` | a MeshCore node or bridge: requests are for Meshtastic only |
-| `no_type`, `unknown_type`, `no_destination`, `no_text`, `too_long`, `bad_to`, `bad_channel`, `bad_timeout` | a mistake in the request |
+| `no_type`, `unknown_type`, `no_destination`, `no_text`, `too_long`, `bad_to`, `bad_channel`, `bad_hop_limit`, `bad_timeout` | a mistake in the request |
 
 Without a usable `ref` there is no topic to answer on: lora_mesh only logs a warning.
 

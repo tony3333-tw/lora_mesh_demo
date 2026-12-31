@@ -10,6 +10,7 @@
 -export([text_packet/4]).
 -export([app_packet/5]).
 -export([ack_packet/4]).
+-export([route_packet/4]).
 -export([stop/1]).
 
 -include("meshtastic/mesh.hrl").
@@ -51,7 +52,16 @@ app_packet(From, Id, Snr, Port, Payload) ->
 %% ACK, anything else ('MAX_RETRANSMIT', ...) says what went wrong.
 ack_packet(From, To, RequestId, Reason) ->
     Routing = meshtastic_pb:encode_msg(#routing{variant = {error_reason, Reason}}, routing),
-    Packet = app_packet(From, rand:uniform(16#7fffffff), 7.5, 'ROUTING_APP', Routing),
+    reply_packet(From, To, RequestId, 'ROUTING_APP', Routing).
+
+%% The answer to a traceroute: Route is a #route_discovery{}
+route_packet(From, To, RequestId, Route) ->
+    reply_packet(From, To, RequestId, 'TRACEROUTE_APP',
+                 meshtastic_pb:encode_msg(Route, route_discovery)).
+
+%% a packet that says "this is about packet RequestId"
+reply_packet(From, To, RequestId, Port, Payload) ->
+    Packet = app_packet(From, rand:uniform(16#7fffffff), 7.5, Port, Payload),
     #mesh_packet{payload_variant = {decoded, Data}} = Packet,
     Packet#mesh_packet{to = To,
                        payload_variant = {decoded, Data#data{request_id = RequestId}}}.

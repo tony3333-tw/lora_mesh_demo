@@ -69,12 +69,30 @@ tx_test() ->
 
 req_test() ->
     %% the part of a mesh/req that is the same for every type
-    ?assertEqual(#{<<"ref">> => <<"r1">>, <<"type">> => <<"text">>, <<"channel">> => 0, <<"timeout">> => 30},
+    ?assertEqual(#{<<"ref">> => <<"r1">>, <<"type">> => <<"text">>, <<"channel">> => 0,
+                   <<"hop_limit">> => 3, <<"timeout">> => 30},
                  mtc:req(<<"r1">>, <<"text">>, #{})),
-    ?assertEqual(#{<<"ref">> => <<"r1">>, <<"type">> => <<"text">>, <<"channel">> => 1, <<"timeout">> => 60,
-                   <<"to">> => <<"!0a0b0c0d">>, <<"bridge">> => <<"home">>},
+    ?assertEqual(#{<<"ref">> => <<"r1">>, <<"type">> => <<"text">>, <<"channel">> => 1,
+                   <<"hop_limit">> => 5, <<"timeout">> => 60, <<"to">> => <<"!0a0b0c0d">>, <<"bridge">> => <<"home">>},
                  mtc:req(<<"r1">>, <<"text">>, #{to => <<"!0a0b0c0d">>, bridge => "home",
-                                                 channel => 1, timeout => 60, message => "hi"})).
+                                                 channel => 1, hop_limit => 5, timeout => 60, message => "hi"})).
+
+traceroute_test() ->
+    Names = mtc:names(sample_nodes()),
+    Hop = fun(Id, Snr) -> #{<<"id">> => Id, <<"snr">> => Snr} end,
+    Answer = #{<<"my_id">> => <<"!0600d1e5">>, <<"from">> => <<"!0c0c0c0c">>,
+               <<"towards">> => [Hop(<<"!0a0b0c0d">>, 9.5), Hop(null, null), Hop(<<"!0c0c0c0c">>, -3.5)],
+               <<"back">> => [Hop(<<"!0600d1e5">>, 10.25)]},
+    Text = <<"Route traced towards destination:\n"
+             "!0600d1e5 --> Hill top (9.5dB) --> Unknown (?dB) --> !0c0c0c0c (-3.5dB)\n"
+             "Route traced back to us:\n"
+             "!0c0c0c0c --> !0600d1e5 (10.25dB)\n">>,
+    ?assertEqual(Text, iolist_to_binary(mte_traceroute:lines(Answer, Names))),
+    ?assertEqual(Text, iolist_to_binary(mtl_traceroute:lines(Answer, Names))),
+    %% no way back recorded: only the first two lines
+    Short = iolist_to_binary(mte_traceroute:lines(Answer#{<<"back">> := []}, Names)),
+    ?assertEqual(nomatch, binary:match(Short, <<"back to us">>)),
+    ?assertEqual(Short, iolist_to_binary(mtl_traceroute:lines(Answer#{<<"back">> := []}, Names))).
 
 compact_test() ->
     Full = mtp:decode(mtp:encode(#{to => 5, decoded => #{portnum => 'TEXT_MESSAGE_APP'}},

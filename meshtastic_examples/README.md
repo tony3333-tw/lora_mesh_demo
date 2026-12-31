@@ -49,6 +49,7 @@ mte nodedb                        # Dave, Farm, Hill gw, Hill top, Home gw, Scho
 mte messages --seconds 30
 mte dm -d School -m "hello"       # ACK: School has it, then School: got it: hello
 mte dm -d '!12345678' -m "hello"  # nobody has that number: No ACK: MAX_RETRANSMIT
+mte traceroute -d School          # Home gw --> Hill top (9.5dB) --> School (-3.5dB), and back
 mte chat -d "Hill top"            # type lines; "quit" ends
 mte autoresponder -c 1
 mte packets                       # every packet, parsed by port
@@ -70,6 +71,7 @@ to any example to run the LFE version.
 | `autoresponder` | autoresponder.py, send-secondary.py | `-m TEXT`, `-c N` (channel 1 = send-secondary) |
 | `chat` | send-and-receive.py | `-d NODE` or `-c N` |
 | `dm` | send-direct-message.py | `-d NODE -m TEXT`, `--timeout S` for the ACK (30), `--wait S` for answers (10); needs lora_mesh 0.4.3 |
+| `traceroute` | send-traceroute-simple.py, print-traceroute.py | `-d NODE`, `--hop-limit N` (3), `--timeout S` (60); needs lora_mesh 0.4.3 |
 | `nodedb` | print-nodedb.py | `--json`, `--all` (MeshCore nodes too) |
 | `packets` | print-packets.py, print-packets-basic.py, print-packets-json.py, print-packets-json-log.py, print-packets-json-log-and-plot.py | none, `--raw`, `--json`, `--log FILE`, `--counts` |
 | `myinfo` | print-myNodeInfo | `--bridge ID` |
@@ -121,6 +123,9 @@ rebar3 shell
 - **dm** asks lora_mesh to wait for the ACK (`mesh/req`, lora_mesh 0.4.3) and says which one came:
   from the node itself ("has it"), or only from a node that passed the message on. Then it prints
   what the node sends back for `--wait` seconds.
+- **traceroute** gets the route from lora_mesh already decoded: names or ids, SNR in dB. A radio sends
+  one traceroute per 30 s; a second one too soon gets `RATE_LIMIT_EXCEEDED`. (The demo's fake boards
+  have no such limit.)
 - **nodedb** lists every node any bridge has heard, with which bridges heard it and their SNR.
   It has no per-node SNR, hops, channel use or MAC address.
 - **autoresponder** does not answer its own reply text, so two of them don't answer each other
