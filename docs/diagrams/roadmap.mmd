@@ -1,0 +1,16 @@
+flowchart LR
+    subgraph done["Released"]
+        v03["v0.3 to v0.3.4<br/>MeshCore bridge, paths,<br/>Meshtastic examples"]
+        v040["v0.4.0<br/>packet, bridge info and status,<br/>16 examples"]
+        v041["v0.4.1<br/>test fix for slow machines"]
+        v042["v0.4.2<br/>Elixir examples,<br/>GitHub Actions, docs/"]
+        v03 --> v040 --> v041 --> v042
+    end
+    subgraph next["Next"]
+        v043["v0.4.3<br/>requests: mesh/req,<br/>traceroute, send, ACK"]
+        v044["v0.4.4<br/>admin, off by default"]
+        v043 --> v044
+    end
+    v05["v0.5.x<br/>split into apps,<br/>two-VM clustering"]
+    v042 --> v043
+    v044 --> v05

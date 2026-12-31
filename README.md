@@ -98,6 +98,7 @@ cd lora_mesh_client && . .venv/bin/activate && pip install pytest && python -m p
 ## More
 
 - `CHANGELOG.md`: what changed in each tagged version
+- `ROADMAP.md`: what comes next, and the rules each version follows
 - `lora_mesh/README.md`: the server in detail (bridges, deduplication, configuration, releases)
 - `lora_mesh/PATHS.md`: repeater paths, Meshtastic relays and routes (0.3.2)
 - `lora_mesh_client/README.md`: the Python API and examples
