@@ -1,0 +1,15 @@
+flowchart LR
+    pick["Pick one piece<br/>and what done means"]
+    draft["Claude drafts<br/>code + tests"]
+    local["Unpack, run tests<br/>on your machine"]
+    push["Commit and push<br/>GitHub Desktop"]
+    ci{"CI green?"}
+    hand["Hand check<br/>next to the original"]
+    tag["Tag the version<br/>e.g. v0.4.2"]
+    back["Back to Claude drafts:<br/>paste the log or the diff, then fix"]
+    pick --> draft --> local --> push --> ci
+    ci -- green --> hand
+    hand -- same --> tag
+    ci -- red --> back
+    hand -- differs --> back
+    back -.-> draft
