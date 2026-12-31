@@ -1,17 +1,24 @@
 %% A fake Meshtastic node for tests: listens on TCP, answers
 %% want_config_id with the FromRadio variants it was given, then reports
 %% every ToRadio it receives to its owner as {fake_node_got, Name, Variant}.
+%% start/3: Answer(#mesh_packet{}) -> [#mesh_packet{}] says what comes back
+%% for each packet it is asked to send.
 -module(lora_mesh_fake_node).
 
 -export([start/2]).
+-export([start/3]).
 -export([text_packet/4]).
 -export([app_packet/5]).
+-export([ack_packet/4]).
 -export([stop/1]).
 
 -include("meshtastic/mesh.hrl").
 
 %% -> {ok, Port}
 start(Name, Variants) ->
+    start(Name, Variants, fun(_Packet) -> [] end).
+
+start(Name, Variants, Answer) ->
     Owner = self(),
     {ok, Listen} = gen_tcp:listen(0, [binary,
                                       {active, false},
@@ -19,7 +26,7 @@ start(Name, Variants) ->
     {ok, Port} = inet:port(Listen),
     spawn_link(fun() ->
                        {ok, Sock} = gen_tcp:accept(Listen),
-                       loop(Sock, Name, Owner, Variants, <<>>)
+                       loop(Sock, Name, Owner, Variants, Answer, <<>>)
                end),
     {ok, Port}.
 
@@ -40,19 +47,28 @@ app_packet(From, Id, Snr, Port, Payload) ->
             #data{portnum = Port,
                   payload = Payload}}}.
 
-loop(Sock, Name, Owner, Variants, Buf) ->
+%% What a sender gets back for its packet RequestId: Reason 'NONE' is the
+%% ACK, anything else ('MAX_RETRANSMIT', ...) says what went wrong.
+ack_packet(From, To, RequestId, Reason) ->
+    Routing = meshtastic_pb:encode_msg(#routing{variant = {error_reason, Reason}}, routing),
+    Packet = app_packet(From, rand:uniform(16#7fffffff), 7.5, 'ROUTING_APP', Routing),
+    #mesh_packet{payload_variant = {decoded, Data}} = Packet,
+    Packet#mesh_packet{to = To,
+                       payload_variant = {decoded, Data#data{request_id = RequestId}}}.
+
+loop(Sock, Name, Owner, Variants, Answer, Buf) ->
     case gen_tcp:recv(Sock, 0, 10000) of
         {ok, Data} ->
             {Frames, Rest} = lora_mesh_frame:decode(<<Buf/binary, Data/binary>>),
             lists:foreach(
-                fun(F) -> handle(Sock, Name, Owner, Variants, F) end,
+                fun(F) -> handle(Sock, Name, Owner, Variants, Answer, F) end,
                 Frames),
-            loop(Sock, Name, Owner, Variants, Rest);
+            loop(Sock, Name, Owner, Variants, Answer, Rest);
         {error, _} ->
             ok
     end.
 
-handle(Sock, Name, Owner, Variants, Frame) ->
+handle(Sock, Name, Owner, Variants, Answer, Frame) ->
     #to_radio{payload_variant = Variant} =
         meshtastic_pb:decode_msg(Frame, to_radio),
     Owner ! {fake_node_got, Name, Variant},
@@ -61,6 +77,8 @@ handle(Sock, Name, Owner, Variants, Frame) ->
             send(Sock, {my_info, #my_node_info{my_node_num = erlang:phash2(Name)}}),
             [send(Sock, V) || V <- Variants],
             send(Sock, {config_complete_id, Id});
+        {packet, Packet} ->
+            [send(Sock, {packet, P}) || P <- Answer(Packet)];
         _ ->
             ok
     end.

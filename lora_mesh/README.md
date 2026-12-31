@@ -10,6 +10,8 @@ Meshtastic and MeshCore **bridges, router and node registry** in Erlang, written
 - **0.3, MeshCore:** a second kind of bridge, `lora_mesh_meshcore`, for MeshCore companion radios over USB
   serial or Wi-Fi: text messages (direct and channel) and contacts, into the same router, registry and MQTT
   topics. See [MeshCore](#meshcore).
+- **0.4.3, requests:** send something and get the answer back (`mesh/req`, `mesh/resp/<ref>`): so far, a
+  direct message and its ACK. See [Requests](#requests).
 - **0.4.0, more on MQTT:** every packet (`mesh/packet/<from>`), each bridge's radio
   (`mesh/bridge/<id>/info`), whether each bridge and lora_mesh itself are connected
   (`mesh/bridge/<id>/status`, `mesh/status`). See [MQTT](#mqtt).
@@ -110,6 +112,8 @@ A Meshtastic packet is identified by `{From, Id}`: the sender picks a random 32-
 | `mesh/bridge/<id>/info` | out, **retained** | **0.4:** what the bridge's radio said when it connected. Meshtastic: `my_info`, `metadata`, `channels`, `config`, `module_config`, `my_id`. MeshCore: `my_id`, `name`, `firmware`, position. Secrets hidden (see below) |
 | `mesh/bridge/<id>/status` | out, **retained** | **0.4:** `{"connected": true, "address": ..., "my_id": ..., "at": ...}`; `false` with a `reason` when the radio goes away |
 | `mesh/status` | out, **retained** | **0.4:** `{"online": true}`, or `{"online": false}` (the broker's last will) when lora_mesh stops or loses the broker |
+| `mesh/req` | in | **0.4.3:** a request: like `mesh/tx`, plus `ref` and `type`, and it gets an answer. See [Requests](#requests) |
+| `mesh/resp/<ref>` | out | **0.4.3:** the answer to the request with that `ref` |
 | `mesh/tx` | in | `{"text": "...", "to": "!a1b2c3d4", "channel": 0, "bridge": "hill"}`; only `text` is required. `to` may be `"@a1a2a3a4a5a6"` (MeshCore); `"protocol": "meshcore"` or `"meshtastic"` picks the mesh for a broadcast |
 
 ```
@@ -137,6 +141,38 @@ only on a broker nobody else can read.
 Without `"bridge"`, a direct message goes out through any bridge of the destination's mesh, a broadcast
 through any bridge (or any of `"protocol"`), one on this Erlang node first. Choosing the *best* bridge
 automatically, from `heard_by`, is stage 3.
+
+### Requests
+
+`mesh/tx` sends and forgets. A request (0.4.3) is sent, and lora_mesh waits for the answer and passes it on:
+
+```
+mesh/req      {"ref":"a1","type":"text","to":"!0c0c0c0c","text":"hello"}
+mesh/resp/a1  {"ref":"a1","ok":true,"type":"text","to":"!0c0c0c0c","from":"!0c0c0c0c","bridge":"home","ack":"received"}
+```
+
+| Field | |
+|---|---|
+| `ref` | required: a name you choose, so you know your own answer. Letters, digits, `-`, `_`, `.`; 64 at most. Subscribe to `mesh/resp/<ref>` **before** you send |
+| `type` | required: `"text"`, a direct message; its answer is the ACK |
+| `to`, `channel`, `bridge` | as in `mesh/tx`; `to` is required for `"text"` |
+| `timeout` | seconds to wait for the answer: 1 to 300, 30 if not given |
+
+`"ack": "received"` means the node itself confirmed the message. `"ack": "relayed"` means that when the time
+was up, our radio had only heard another node repeat it: it may have arrived.
+
+If it does not work: `{"ref":"a1","ok":false,"error":"timeout", ...}`. Errors in capitals come from the
+Meshtastic firmware, such as `MAX_RETRANSMIT` (nobody confirmed it) or `NO_CHANNEL`. The others are lora_mesh's:
+
+| `error` | |
+|---|---|
+| `timeout` | no answer in time |
+| `not_connected`, `disconnected` | the bridge has no radio now; it lost the radio while waiting |
+| `no_bridge` | no such bridge, or none at all |
+| `not_supported` | a MeshCore node or bridge: requests are for Meshtastic only |
+| `no_type`, `unknown_type`, `no_destination`, `no_text`, `too_long`, `bad_to`, `bad_channel`, `bad_timeout` | a mistake in the request |
+
+Without a usable `ref` there is no topic to answer on: lora_mesh only logs a warning.
 
 MeshCore records have two more fields:
 

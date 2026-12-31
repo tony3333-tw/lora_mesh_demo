@@ -7,7 +7,9 @@
 %%   {packet, #mesh_packet{}, Bs}    -> publish JSON to <prefix>/packet/<from>     (0.4)
 %%   {bridge, Id, {info, Map}}       -> retained, to <prefix>/bridge/<id>/info     (0.4)
 %%   {bridge, Id, {status, Map}}     -> retained, to <prefix>/bridge/<id>/status   (0.4)
+%%   {answer, Map}                   -> to <prefix>/resp/<ref>                     (0.4.3)
 %%   JSON published to <prefix>/tx   -> #mesh_tx{} -> lora_mesh_node:send/1,2
+%%   JSON published to <prefix>/req  -> #mesh_req{} -> lora_mesh_node:request/1    (0.4.3)
 %%
 %% A tx JSON with "bridge": "<id>" is sent through that bridge only.
 %%
@@ -22,16 +24,27 @@
 %%   {"text": "hi", "to": "!a1b2c3d4"}        direct message
 %%   {"text": "hi", "channel": 1}             other channel
 %%
+%% A request is like a tx, with a name (ref) and an answer:
+%%
+%%   mesh/req      {"ref": "a1", "type": "text", "to": "!a1b2c3d4", "text": "hi"}
+%%   mesh/resp/a1  {"ref": "a1", "ok": true, "type": "text", "ack": "received", ...}
+%%
 -module(lora_mesh_connector_mqtt).
 -behaviour(gen_server).
 
 -export([start_link/1]).
 -export([parse_tx/1]).
+-export([parse_req/1]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2, terminate/2]).
 
 -include("lora_mesh.hrl").
 
 -define(RETRY_MS, 5000).
+
+%% how long a request may wait for its answer
+-define(REQ_TIMEOUT_S, 30).
+-define(REQ_TIMEOUT_MAX_S, 300).
+-define(REF_MAX, 64).
 
 -record(state, {
     opts               :: map(),
@@ -117,22 +130,21 @@ handle_info({bridge, Bridge, {Kind, Map}}, #state{bridges = Bridges} = State) ->
     publish_bridge(Bridge, Kind, Map, State2),
     {noreply, State2};
 
+% the answer to a request: mesh/resp/<ref>
+handle_info({answer, #{ref := Ref}}, #state{conn = undefined} = State) ->
+    logger:warning("lora_mesh_connector_mqtt: answer to ~ts dropped, broker not connected", [Ref]),
+    {noreply, State};
+handle_info({answer, Map}, State) ->
+    publish_answer(Map, State),
+    {noreply, State};
+
 % MQTT -> mesh
-handle_info({publish, #{payload := Payload}}, State) ->
-    case parse_tx(Payload) of
-        {ok, {Bridge, Tx}} ->
-            Result = case Bridge of
-                         any -> lora_mesh_node:send(Tx);
-                         {protocol, P} -> lora_mesh_node:send_protocol(P, Tx);
-                         _ -> lora_mesh_node:send(Bridge, Tx)
-                     end,
-            case Result of
-                ok -> ok;
-                {error, Reason} ->
-                    logger:warning("lora_mesh_connector_mqtt: send failed ~p", [Reason])
-            end;
-        {error, Reason} ->
-            logger:warning("lora_mesh_connector_mqtt: bad tx ~p", [Reason])
+handle_info({publish, #{topic := Topic, payload := Payload}}, #state{prefix = Prefix} = State) ->
+    Size = byte_size(Prefix),
+    case Topic of
+        <<Prefix:Size/binary, "/tx">> -> handle_tx(Payload);
+        <<Prefix:Size/binary, "/req">> -> handle_req(Payload, State);
+        _ -> ok
     end,
     {noreply, State};
 
@@ -153,6 +165,40 @@ terminate(_Reason, #state{conn = Conn, prefix = Prefix}) ->
 %% Internal
 %%====================================================================
 
+handle_tx(Payload) ->
+    case parse_tx(Payload) of
+        {ok, {Bridge, Tx}} ->
+            Result = case Bridge of
+                         any -> lora_mesh_node:send(Tx);
+                         {protocol, P} -> lora_mesh_node:send_protocol(P, Tx);
+                         _ -> lora_mesh_node:send(Bridge, Tx)
+                     end,
+            case Result of
+                ok -> ok;
+                {error, Reason} ->
+                    logger:warning("lora_mesh_connector_mqtt: send failed ~p", [Reason])
+            end;
+        {error, Reason} ->
+            logger:warning("lora_mesh_connector_mqtt: bad tx ~p", [Reason])
+    end.
+
+%% Hand the request to a bridge and go on: the answer comes as {answer, Map}
+handle_req(Payload, State) ->
+    case parse_req(Payload) of
+        {ok, #mesh_req{ref = Ref, type = Type} = Req} ->
+            case lora_mesh_node:request(Req) of
+                ok ->
+                    ok;
+                {error, Reason} ->
+                    publish_answer(#{ref => Ref, ok => false, type => Type, error => Reason}, State)
+            end;
+        {error, Ref, Reason} ->
+            publish_answer(#{ref => Ref, ok => false, error => Reason}, State);
+        {error, Reason} ->
+            %% no usable ref, so there is no topic to answer on
+            logger:warning("lora_mesh_connector_mqtt: bad req ~p", [Reason])
+    end.
+
 do_connect(#state{opts = Opts, prefix = Prefix} = State) ->
     CArgs = [{host, maps:get(host, Opts, "localhost")},
              {port, maps:get(port, Opts, 1883)},
@@ -167,8 +213,11 @@ do_connect(#state{opts = Opts, prefix = Prefix} = State) ->
     case emqtt:connect(Conn) of
         {ok, _Props} ->
             TxTopic = <<Prefix/binary, "/tx">>,
+            ReqTopic = <<Prefix/binary, "/req">>,
             {ok, _, _} = emqtt:subscribe(Conn, TxTopic, 1),
-            logger:notice("lora_mesh_connector_mqtt: connected, listening on ~s", [TxTopic]),
+            {ok, _, _} = emqtt:subscribe(Conn, ReqTopic, 1),
+            logger:notice("lora_mesh_connector_mqtt: connected, listening on ~s and ~s",
+                          [TxTopic, ReqTopic]),
             State2 = State#state{conn = Conn},
             {ok, _} = emqtt:publish(Conn, <<Prefix/binary, "/status">>, json(#{online => true}),
                                     [{qos, 1}, {retain, true}]),
@@ -201,6 +250,10 @@ publish_bridge(Bridge, Kind, Map, #state{conn = Conn, prefix = Prefix}) ->
     %% QoS 1 like <prefix>/status, so the broker keeps them in order:
     %% "online" first, then each bridge
     {ok, _} = emqtt:publish(Conn, Topic, json(Map#{bridge => Bridge}), [{qos, 1}, {retain, true}]),
+    ok.
+
+publish_answer(#{ref := Ref} = Map, #state{conn = Conn, prefix = Prefix}) ->
+    {ok, _} = emqtt:publish(Conn, <<Prefix/binary, "/resp/", Ref/binary>>, json(Map), 1),
     ok.
 
 %% #mesh_packet{} -> {ok, FromId, JSON}: every field that is set, the
@@ -284,3 +337,78 @@ parse_to(<<"@", Hex:12/binary>>) ->
     lora_mesh_meshcore:num_from_hex(Hex);
 parse_to(Num) when is_integer(Num) ->
     Num.
+
+%% JSON -> #mesh_req{}. Everything but ref is checked after ref, so a
+%% mistake can be told to the asker: {error, Ref, Reason}. Without a
+%% usable ref: {error, Reason}.
+-spec parse_req(binary()) ->
+          {ok, #mesh_req{}} | {error, binary(), atom()} | {error, term()}.
+parse_req(Payload) ->
+    try json:decode(Payload) of
+        #{<<"ref">> := Ref} = Cmd ->
+            case is_ref(Ref) of
+                true -> req(Ref, Cmd);
+                false -> {error, bad_ref}
+            end;
+        _ ->
+            {error, no_ref}
+    catch
+        error:Reason ->
+            {error, Reason}
+    end.
+
+req(Ref, Cmd) ->
+    try
+        {ok, #mesh_req{
+                ref = Ref,
+                type = req_type(Cmd),
+                bridge = req_bridge(Cmd),
+                to = req_to(Cmd),
+                channel = req_channel(Cmd),
+                timeout_ms = req_timeout(Cmd) * 1000,
+                args = Cmd}}
+    catch
+        throw:Reason ->
+            {error, Ref, Reason}
+    end.
+
+%% ref becomes the last part of a topic: letters, digits, - _ . only
+is_ref(Ref) when is_binary(Ref), byte_size(Ref) =< ?REF_MAX ->
+    re:run(Ref, <<"^[A-Za-z0-9._-]+$">>, [{capture, none}, dollar_endonly]) =:= match;
+is_ref(_) ->
+    false.
+
+req_type(#{<<"type">> := Type}) when is_binary(Type) -> Type;
+req_type(_) -> throw(no_type).
+
+req_bridge(#{<<"bridge">> := Bridge}) ->
+    try binary_to_existing_atom(Bridge)
+    catch error:_ -> throw(no_bridge)
+    end;
+req_bridge(_) ->
+    any.
+
+req_to(Cmd) ->
+    try parse_to(maps:get(<<"to">>, Cmd, <<"broadcast">>)) of
+        To when To >= 0, To =< ?MESH_BROADCAST ->
+            To;
+        To ->
+            case lora_mesh_meshcore:is_node_num(To) of
+                true -> To;
+                false -> throw(bad_to)
+            end
+    catch
+        error:_ -> throw(bad_to)
+    end.
+
+req_channel(Cmd) ->
+    case maps:get(<<"channel">>, Cmd, 0) of
+        Channel when is_integer(Channel), Channel >= 0, Channel =< 7 -> Channel;
+        _ -> throw(bad_channel)
+    end.
+
+req_timeout(Cmd) ->
+    case maps:get(<<"timeout">>, Cmd, ?REQ_TIMEOUT_S) of
+        S when is_integer(S), S >= 1, S =< ?REQ_TIMEOUT_MAX_S -> S;
+        _ -> throw(bad_timeout)
+    end.

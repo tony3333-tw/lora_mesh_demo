@@ -149,13 +149,15 @@ handle_info(poll, #state{field = Field, barn = Barn, seen = Seen} = State) ->
     {noreply, State#state{seen = Seen2}};
 
 % what teammates sent through the Meshtastic node
-handle_info({tastic_sent, #mesh_packet{to = To, payload_variant = {decoded, #data{payload = Text}}}},
+handle_info({tastic_sent, #mesh_packet{to = To, id = Id, want_ack = WantAck, payload_variant = {decoded, #data{payload = Text}}}},
             #state{tastic = Tastic} = State) ->
     case To of
         ?MESH_BROADCAST ->
             say("<- teammate sent to everyone on Meshtastic: ~ts", [Text]);
         _ ->
             say("<- teammate sent to ~ts on Meshtastic: ~ts", [tastic_name(To), Text]),
+            [Tastic ! {push, {packet, lora_mesh_fake_node:ack_packet(To, ?HOME_NODE, Id, 'NONE')}}
+             || WantAck],
             reply_later(fun() ->
                                 tastic_say(Tastic, To, ?HOME_NODE, <<"got it: ", Text/binary>>)
                         end)

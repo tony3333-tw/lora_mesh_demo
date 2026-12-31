@@ -2,6 +2,21 @@
 
 What changed in each tagged version of this repository. The newest is first.
 
+## 0.4.3 — not released yet
+
+### Added
+
+- lora_mesh: requests over MQTT. `mesh/req` sends something into the Meshtastic mesh, and the
+  answer comes back on `mesh/resp/<ref>`. The first type is `"text"`: a direct message and its ACK.
+  See "Requests" in `lora_mesh/README.md`.
+- `mte dm` (Erlang and LFE) waits for the ACK, with `--timeout S`.
+- The demos' fake Meshtastic boards send ACKs. In the Meshtastic demo, a message to a number nobody
+  has gets `MAX_RETRANSMIT`.
+
+### Changed
+
+- `mte dm` needs lora_mesh 0.4.3.
+
 ## 0.4.2 — 2026-12-31
 
 ### Added

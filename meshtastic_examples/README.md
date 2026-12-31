@@ -47,7 +47,8 @@ Farm, Tracker and later Dave, and a node that gets a direct message answers "got
 ```sh
 mte nodedb                        # Dave, Farm, Hill gw, Hill top, Home gw, School, Tracker
 mte messages --seconds 30
-mte dm -d School -m "hello"       # School: got it: hello
+mte dm -d School -m "hello"       # ACK: School has it, then School: got it: hello
+mte dm -d '!12345678' -m "hello"  # nobody has that number: No ACK: MAX_RETRANSMIT
 mte chat -d "Hill top"            # type lines; "quit" ends
 mte autoresponder -c 1
 mte packets                       # every packet, parsed by port
@@ -68,7 +69,7 @@ to any example to run the LFE version.
 | `messages` | print-messages.py, get-all-messages.py | `--seconds S` stops after S s |
 | `autoresponder` | autoresponder.py, send-secondary.py | `-m TEXT`, `-c N` (channel 1 = send-secondary) |
 | `chat` | send-and-receive.py | `-d NODE` or `-c N` |
-| `dm` | send-direct-message.py | `-d NODE -m TEXT`, `--wait S` (10) |
+| `dm` | send-direct-message.py | `-d NODE -m TEXT`, `--timeout S` for the ACK (30), `--wait S` for answers (10); needs lora_mesh 0.4.3 |
 | `nodedb` | print-nodedb.py | `--json`, `--all` (MeshCore nodes too) |
 | `packets` | print-packets.py, print-packets-basic.py, print-packets-json.py, print-packets-json-log.py, print-packets-json-log-and-plot.py | none, `--raw`, `--json`, `--log FILE`, `--counts` |
 | `myinfo` | print-myNodeInfo | `--bridge ID` |
@@ -94,6 +95,8 @@ mesh/packet/<from>       out        every packet, decoded by port (0.4.0)
 mesh/bridge/<id>/info    out, kept  what a bridge's radio said when it connected (0.4.0)
 mesh/bridge/<id>/status  out, kept  whether a bridge is connected (0.4.0)
 mesh/status              out, kept  whether lora_mesh is up (0.4.0, the broker's last will)
+mesh/req                 in         a request, with a name (ref) for its answer (0.4.3)
+mesh/resp/<ref>          out        the answer to that request (0.4.3)
 mesh/tx                  in         {"text": "...", "to": "!0a0b0c0d", "channel": 0}
 ```
 
@@ -115,8 +118,9 @@ rebar3 shell
   `bridges`.
 - **Broadcasts go to the Meshtastic mesh** (`"protocol": "meshtastic"`), not to MeshCore radios
   lora_mesh may also have. Direct messages go wherever the node is.
-- **dm** cannot wait for the ACK: lora_mesh 0.3 does not report it. It prints what the node sends
-  back for `--wait` seconds.
+- **dm** asks lora_mesh to wait for the ACK (`mesh/req`, lora_mesh 0.4.3) and says which one came:
+  from the node itself ("has it"), or only from a node that passed the message on. Then it prints
+  what the node sends back for `--wait` seconds.
 - **nodedb** lists every node any bridge has heard, with which bridges heard it and their SNR.
   It has no per-node SNR, hops, channel use or MAC address.
 - **autoresponder** does not answer its own reply text, so two of them don't answer each other
@@ -179,7 +183,7 @@ case mtc:next(C, mtc:left(Deadline)) of
 ## Tests
 
 ```sh
-rebar3 eunit      # mtc's node lookup, topics (0.4.0 ones too) and mesh/tx JSON, both languages' tx, mtp
+rebar3 eunit      # mtc's node lookup, topics (0.4.0 ones too) and mesh/tx and mesh/req JSON, both languages' tx, mtp
 ```
 
 The examples themselves were run against lora_mesh's Meshtastic demo, in both languages.

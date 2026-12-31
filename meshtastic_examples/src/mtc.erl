@@ -17,6 +17,11 @@
 %%   mesh/bridge/<id>/status  is the bridge connected?       (JSON, retained)
 %%   mesh/status              is lora_mesh up?               (JSON, retained)
 %%
+%% and since lora_mesh 0.4.3:
+%%
+%%   mesh/req                 send this and tell me the answer (JSON)
+%%   mesh/resp/<ref>          the answer                       (JSON)
+%%
 %% Messages arrive in the process that called connect/1, as emqtt sends
 %% them: {publish, #{topic := T, payload := P}}. next/2 waits for one and
 %% decodes it to {rx, Rx} or {node, Node}. JSON keys stay binaries:
@@ -30,8 +35,8 @@
 %%   maps:get(<<"text">>, Rx),
 %%   mtc:disconnect(C).
 %%
-%% Requests (traceroute, telemetry, ...) and admin wait for lora_mesh
-%% 0.4.3 and 0.4.4; see README.md.
+%% More requests (traceroute, telemetry, ...) and admin (lora_mesh 0.4.4)
+%% are still to come; see README.md.
 %%
 -module(mtc).
 
@@ -50,6 +55,8 @@
 -export([name/2]).
 -export([sender/2]).
 -export([send_text/3]).
+-export([request/4]).
+-export([req/3]).
 -export([is_channel/1]).
 -export([hops/1]).
 -export([bridges/2]).
@@ -60,6 +67,10 @@
 -export([left/1]).
 
 -define(BROADCAST, <<"!ffffffff">>).
+
+%% how much longer than lora_mesh request/4 waits: lora_mesh itself says
+%% "timeout", so hearing nothing at all means it did not get the request
+-define(GRACE_MS, 3000).
 
 %% how long nodes/2 waits for more retained node records
 -define(QUIET_MS, 1000).
@@ -322,6 +333,49 @@ send_text(#{conn := Conn, prefix := Prefix}, Text, Opts) ->
          end,
     {ok, _} = emqtt:publish(Conn, <<Prefix/binary, "/tx">>, iolist_to_binary(json:encode(Tx)), 1),
     ok.
+
+%% Ask lora_mesh to send something and wait for the answer (mesh/req and
+%% mesh/resp/<ref>, lora_mesh 0.4.3), like iface.sendText(wantAck=True)
+%% and iface.waitForAckNak(). Type and its Fields:
+%%   <<"text">>   #{<<"text">> => T}   a direct message; answer: its ACK
+%% Opts: to => Id, channel => N, bridge => Name as for send_text/3, and
+%%   timeout => S    how long lora_mesh waits for the answer (30)
+%%
+%%   {ok, Answer}      the answer, a JSON map
+%%   {error, Reason}   lora_mesh, the radio or the mesh says no
+%%                     (<<"timeout">>, <<"MAX_RETRANSMIT">>, ...)
+%%   no_answer         lora_mesh is not there, or older than 0.4.3
+%%
+%% Other messages (rx, packets, ...) stay in the mailbox for next/2.
+request(#{conn := Conn, prefix := Prefix}, Type, Fields, Opts) ->
+    Ref = client_id(),
+    Topic = <<Prefix/binary, "/resp/", Ref/binary>>,
+    #{<<"timeout">> := Timeout} = Req = maps:merge(Fields, req(Ref, Type, Opts)),
+    %% listen first, so a fast answer is not missed
+    {ok, _, _} = emqtt:subscribe(Conn, Topic, 1),
+    {ok, _} = emqtt:publish(Conn, <<Prefix/binary, "/req">>, iolist_to_binary(json:encode(Req)), 1),
+    Result = receive
+                 {publish, #{topic := Topic, payload := Payload}} ->
+                     case json:decode(Payload) of
+                         #{<<"ok">> := true} = Answer -> {ok, Answer};
+                         #{<<"error">> := Reason} -> {error, Reason}
+                     end
+             after Timeout * 1000 + ?GRACE_MS ->
+                 no_answer
+             end,
+    {ok, _, _} = emqtt:unsubscribe(Conn, Topic),
+    Result.
+
+%% The part of a mesh/req that is the same for every type
+req(Ref, Type, Opts) ->
+    Base = #{<<"ref">> => Ref,
+             <<"type">> => Type,
+             <<"channel">> => maps:get(channel, Opts, 0),
+             <<"timeout">> => maps:get(timeout, Opts, 30)},
+    maps:merge(Base,
+               maps:from_list([{atom_to_binary(Key), unicode:characters_to_binary(maps:get(Key, Opts))}
+                               || Key <- [to, bridge],
+                                  maps:is_key(Key, Opts)])).
 
 %%====================================================================
 %% Messages

@@ -23,6 +23,7 @@
 -export([node_info/2]).
 -export([message/4]).
 -export([bridge/2]).
+-export([answer/1]).
 -export([stats/0]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2]).
 
@@ -77,6 +78,12 @@ message(Bridge, Key, FromNum, #mesh_rx{} = Rx) ->
 -spec bridge(atom(), {status | info, map()}) -> ok | {error, no_router}.
 bridge(Bridge, {Kind, Map} = Event) when (Kind =:= status orelse Kind =:= info), is_map(Map) ->
     to_router({bridge, Bridge, Event}).
+
+%% The answer to a request (0.4.3), passed on to the subscriber as
+%% {answer, Map}. Map has ref, ok, type, bridge, and what came back.
+-spec answer(#{ref := binary(), ok := boolean(), _ => _}) -> ok | {error, no_router}.
+answer(#{ref := _, ok := _} = Map) ->
+    to_router({answer, Map}).
 
 %% Counters: published, duplicates (inside the window), late (after it).
 stats() ->
@@ -143,6 +150,10 @@ handle_info({node_info, Bridge, #node_info{} = Info}, State) ->
 
 handle_info({bridge, Bridge, Event}, #state{subscriber = Sub} = State) ->
     catch Sub ! {bridge, Bridge, Event},
+    {noreply, State};
+
+handle_info({answer, Map}, #state{subscriber = Sub} = State) ->
+    catch Sub ! {answer, Map},
     {noreply, State};
 
 handle_info(prune, #state{seen = Seen} = State) ->

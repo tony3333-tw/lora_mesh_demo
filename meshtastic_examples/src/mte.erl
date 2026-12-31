@@ -16,6 +16,7 @@
 %%            --username U --password W
 %%   what:    -d/--dest NODE  -m/--message TEXT  -c/--channel N
 %%            --bridge ID  --seconds S  --wait S  --every S  --all
+%%            --timeout S
 %%   output:  --json  --raw  --log FILE  --counts  --topic T1,T2
 %%   decode:  --type MSG  --hex HEX  --base64 B64
 %%
@@ -116,6 +117,7 @@ options([C, V | Rest], Opts) when C =:= "-c"; C =:= "--channel" ->
     options(Rest, Opts#{channel => int(V)});
 options(["--seconds", V | Rest], Opts) -> options(Rest, Opts#{seconds => int(V)});
 options(["--wait", V | Rest], Opts) -> options(Rest, Opts#{wait => int(V)});
+options(["--timeout", V | Rest], Opts) -> options(Rest, Opts#{timeout => int(V)});
 options(["--topic", V | Rest], Opts) -> options(Rest, Opts#{topics => string:lexemes(V, ",")});
 options(["--type", V | Rest], Opts) -> options(Rest, Opts#{type => V});
 options(["--hex", V | Rest], Opts) -> options(Rest, Opts#{hex => V});

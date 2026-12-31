@@ -1,12 +1,13 @@
 %%
-%% Send one direct message, like send-direct-message.py.
+%% Send one direct message and wait for its ACK, like
+%% send-direct-message.py (which sends with wantAck and waits).
 %%
 %%   mte dm -d "Hill top" -m "Test Message"
-%%   mte dm -d '!0a0b0c0d' -m hello --wait 30
+%%   mte dm -d '!0a0b0c0d' -m hello --timeout 60 --wait 30
 %%
-%% send-direct-message.py waits for the radio's ACK. lora_mesh 0.3 does
-%% not pass ACKs on to MQTT, so this prints what that node sends back
-%% for --wait seconds (10) instead. (lora_mesh 0.4: the ACK.)
+%% lora_mesh waits for the ACK (--timeout S, 30) and tells us; this needs
+%% lora_mesh 0.4.3. Then it prints what that node sends back for --wait
+%% seconds (10).
 %%
 -module(mte_dm).
 
@@ -20,23 +21,32 @@ run(Opts) ->
     Text = maps:get(message, Opts, "Test Message"),
     %% listen first, so a fast answer is not missed
     ok = mtc:subscribe(C, rx),
-    ok = mtc:send_text(C, Text, #{to => Dest}),
-    Wait = maps:get(wait, Opts, 10),
-    io:format("Sent \"~ts\" to ~ts, waiting ~p s for an answer...~n", [Text, Name, Wait]),
-    case answers(C, Dest, Name, mtc:deadline(Wait * 1000), 0) of
-        0 -> io:format("No answer (lora_mesh 0.3 does not report the ACK; "
-                       "the message may still have arrived)~n");
-        _ -> ok
+    io:format("Sending \"~ts\" to ~ts, waiting for the ACK...~n", [Text, Name]),
+    Fields = #{<<"text">> => unicode:characters_to_binary(Text)},
+    case mtc:request(C, <<"text">>, Fields, Opts#{to => Dest}) of
+        {ok, #{<<"ack">> := <<"received">>}} ->
+            io:format("ACK: ~ts has it~n", [Name]);
+        {ok, #{<<"ack">> := <<"relayed">>}} ->
+            io:format("Another node passed it on, but no ACK from ~ts: it may have arrived~n", [Name]);
+        {error, <<"not_supported">>} ->
+            %% a MeshCore node (--all): requests are Meshtastic only
+            ok = mtc:send_text(C, Text, Opts#{to => Dest}),
+            io:format("Sent, without an ACK (lora_mesh has requests for Meshtastic only)~n");
+        {error, Reason} ->
+            io:format("No ACK: ~ts~n", [Reason]);
+        no_answer ->
+            io:format("No answer from lora_mesh: is it running, and 0.4.3 or newer?~n")
     end,
+    answers(C, Dest, Name, mtc:deadline(maps:get(wait, Opts, 10) * 1000)),
     mtc:disconnect(C).
 
-answers(C, Dest, Name, Deadline, Count) ->
+answers(C, Dest, Name, Deadline) ->
     case mtc:next(C, mtc:left(Deadline)) of
         {rx, #{<<"from">> := Dest, <<"text">> := Text}} ->
             io:format("~ts: ~ts~n", [Name, Text]),
-            answers(C, Dest, Name, Deadline, Count + 1);
+            answers(C, Dest, Name, Deadline);
         timeout ->
-            Count;
+            ok;
         _Other ->
-            answers(C, Dest, Name, Deadline, Count)
+            answers(C, Dest, Name, Deadline)
     end.

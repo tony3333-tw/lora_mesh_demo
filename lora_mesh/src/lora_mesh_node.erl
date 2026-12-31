@@ -24,6 +24,16 @@
 %%   - protobuf frames (0x94 0xC3 len16), not Semtech JSON datagrams;
 %%   - the node decrypts and routes; there is no MAC layer here.
 %%
+%% Requests (0.4.3) are packets that somebody waits for an answer to:
+%%
+%%   request/1                a cast to a bridge found through pg, so the
+%%                            asker does not wait here
+%%   pending                  packet id -> request, until the answer, an
+%%                            error or the timeout
+%%   lora_mesh_router:answer/1   the way back, also through pg
+%%
+%% What to send and which packet is the answer: lora_mesh_request.
+%%
 %% Each bridge joins two pg groups in scope ?PG_SCOPE:
 %%   ?PG_BRIDGES        all bridges, used by send/1
 %%   ?PG_BRIDGE(Id)     this bridge, used by send/2
@@ -35,6 +45,7 @@
 -export([send/1]).
 -export([send/2]).
 -export([send_protocol/2]).
+-export([request/1]).
 -export([protocol_of/1]).
 -export([bridges/0]).
 -export([node_id/1]).
@@ -51,6 +62,12 @@
 -define(RECONNECT_MIN_MS, 1000).
 -define(RECONNECT_MAX_MS, 30000).
 
+%% a request that waits for its answer
+-record(pending, {
+    req                :: #mesh_req{},
+    timer              :: reference(),
+    note = undefined   :: map() | undefined}).   % the best news so far
+
 -record(state, {
     id                            :: atom(),
     host                          :: inet:hostname() | inet:ip_address(),
@@ -62,6 +79,7 @@
     info = #{}                    :: map(),
     %% undefined until the first connect works or fails
     ready = undefined             :: boolean() | undefined,
+    pending = #{}                 :: #{non_neg_integer() => #pending{}},
     backoff = ?RECONNECT_MIN_MS   :: pos_integer()}).
 
 %%====================================================================
@@ -119,6 +137,24 @@ send(Bridge, #mesh_tx{} = Tx) ->
         [] -> {error, no_bridge}
     end.
 
+%% Hand a request to a Meshtastic bridge: the one it names, or any (one
+%% on this Erlang node first). ok means "the bridge has it"; the answer
+%% comes later, through lora_mesh_router:answer/1.
+-spec request(#mesh_req{}) -> ok | {error, no_bridge | not_supported}.
+request(#mesh_req{bridge = Bridge, to = To} = Req) ->
+    Meshtastic = pg:get_local_members(?PG_SCOPE, ?PG_PROTOCOL(meshtastic))
+        ++ pg:get_members(?PG_SCOPE, ?PG_PROTOCOL(meshtastic)),
+    Named = case Bridge of
+                any -> Meshtastic;
+                _ -> pg:get_members(?PG_SCOPE, ?PG_BRIDGE(Bridge))
+            end,
+    case {protocol_of(To), Named, [Pid || Pid <- Named, lists:member(Pid, Meshtastic)]} of
+        {meshcore, _, _} -> {error, not_supported};
+        {_, [], _} -> {error, no_bridge};
+        {_, _, []} -> {error, not_supported};     % a MeshCore bridge
+        {_, _, [Pid | _]} -> gen_server:cast(Pid, {request, Req})
+    end.
+
 %% Ids of all bridges in the cluster.
 -spec bridges() -> [atom()].
 bridges() ->
@@ -171,6 +207,8 @@ handle_call({send, #mesh_tx{to = To, channel = Channel, text = Text}}, _From, St
 handle_call(_Request, _From, State) ->
     {reply, {error, unknownmsg}, State}.
 
+handle_cast({request, Req}, State) ->
+    {noreply, start_request(Req, State)};
 handle_cast(_Request, State) ->
     {noreply, State}.
 
@@ -193,6 +231,9 @@ handle_info({tcp_closed, Sock}, #state{sock = Sock, id = Id} = State) ->
 handle_info({tcp_error, Sock, Reason}, #state{sock = Sock, id = Id} = State) ->
     logger:warning("lora_mesh_node ~p: tcp error ~p", [Id, Reason]),
     schedule_reconnect(lost(Reason, State));
+
+handle_info({timeout, _Timer, {request, PacketId}}, State) ->
+    {noreply, request_timeout(PacketId, State)};
 
 handle_info(heartbeat, #state{sock = undefined} = State) ->
     {noreply, State};
@@ -255,7 +296,11 @@ schedule_reconnect(#state{sock = Sock, backoff = Backoff} = State) ->
             _ -> gen_tcp:close(Sock)
         end,
     erlang:send_after(Backoff, self(), connect),
-    {noreply, State#state{
+    %% the answers would have come through this connection
+    State2 = lists:foldl(fun(PacketId, S) -> finish(PacketId, {error, disconnected}, S) end,
+                         State,
+                         maps:keys(State#state.pending)),
+    {noreply, State2#state{
                 sock = undefined,
                 buffer = <<>>,
                 backoff = min(Backoff * 2, ?RECONNECT_MAX_MS)}}.
@@ -308,10 +353,83 @@ handle_variant({config_complete_id, _}, #state{id = Id, info = Info} = State) ->
     State#state{ready = true};
 handle_variant({packet, #mesh_packet{} = Packet}, #state{id = Id} = State) ->
     route(Id, lora_mesh_router:uplink(Id, Packet)),
-    State;
+    maybe_answer(Packet, State);
 handle_variant(_Other, State) ->
     %% config, channel, log_record, undefined, ... ignored here
     State.
+
+%%====================================================================
+%% Requests (0.4.3)
+%%====================================================================
+
+start_request(Req, #state{ready = Ready} = State) when Ready =/= true ->
+    reply(Req, {error, not_connected}, State),
+    State;
+start_request(#mesh_req{to = To, channel = Channel, timeout_ms = Ms} = Req,
+              #state{pending = Pending} = State) ->
+    case lora_mesh_request:data(Req) of
+        {ok, Data} ->
+            PacketId = new_packet_id(),
+            Packet = #mesh_packet{to = To,
+                                  channel = Channel,
+                                  id = PacketId,
+                                  hop_limit = ?MESH_HOP_LIMIT,
+                                  want_ack = To =/= ?MESH_BROADCAST,
+                                  payload_variant = {decoded, Data}},
+            case send_to_radio(State, {packet, Packet}) of
+                ok ->
+                    Timer = erlang:start_timer(Ms, self(), {request, PacketId}),
+                    State#state{pending = Pending#{PacketId => #pending{req = Req,
+                                                                        timer = Timer}}};
+                {error, Reason} ->
+                    reply(Req, {error, Reason}, State),
+                    State
+            end;
+        {error, Reason} ->
+            reply(Req, {error, Reason}, State),
+            State
+    end.
+
+%% Is this packet the answer to something we asked?
+maybe_answer(#mesh_packet{payload_variant = {decoded, #data{request_id = PacketId}}} = Packet,
+             #state{pending = Pending, my_num = MyNum} = State) ->
+    case Pending of
+        #{PacketId := #pending{req = Req} = P} ->
+            case lora_mesh_request:answer(Req, MyNum, Packet) of
+                {done, Map} -> finish(PacketId, {ok, Map}, State);
+                {error, Reason} -> finish(PacketId, {error, Reason}, State);
+                {note, Map} -> State#state{pending = Pending#{PacketId := P#pending{note = Map}}};
+                ignore -> State
+            end;
+        #{} ->
+            State
+    end;
+maybe_answer(_Packet, State) ->
+    State.
+
+request_timeout(PacketId, #state{pending = Pending} = State) ->
+    case Pending of
+        #{PacketId := #pending{note = undefined}} -> finish(PacketId, {error, timeout}, State);
+        #{PacketId := #pending{note = Map}} -> finish(PacketId, {ok, Map}, State);
+        #{} -> State        % answered just before the timer fired
+    end.
+
+finish(PacketId, Result, #state{pending = Pending} = State) ->
+    {#pending{req = Req, timer = Timer}, Pending2} = maps:take(PacketId, Pending),
+    _ = erlang:cancel_timer(Timer),
+    reply(Req, Result, State),
+    State#state{pending = Pending2}.
+
+reply(#mesh_req{ref = Ref, type = Type, to = To}, Result, #state{id = Id}) ->
+    Base = #{ref => Ref,
+             type => Type,
+             to => node_id(To),
+             bridge => Id},
+    Answer = case Result of
+                 {ok, Map} -> maps:merge(Map, Base#{ok => true});
+                 {error, Reason} -> Base#{ok => false, error => Reason}
+             end,
+    route(Id, lora_mesh_router:answer(Answer)).
 
 %% a channel's index is shown even when it is 0 (MessageToDict leaves it out)
 channel(#channel{index = Index} = Channel) ->

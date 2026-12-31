@@ -67,6 +67,15 @@ tx_test() ->
     ?assertEqual(mte_mqtt_send:tx(#{message => "hi", dest => "!0a0b0c0d"}),
                  mtl_mqtt_send:tx(#{message => "hi", dest => "!0a0b0c0d"})).
 
+req_test() ->
+    %% the part of a mesh/req that is the same for every type
+    ?assertEqual(#{<<"ref">> => <<"r1">>, <<"type">> => <<"text">>, <<"channel">> => 0, <<"timeout">> => 30},
+                 mtc:req(<<"r1">>, <<"text">>, #{})),
+    ?assertEqual(#{<<"ref">> => <<"r1">>, <<"type">> => <<"text">>, <<"channel">> => 1, <<"timeout">> => 60,
+                   <<"to">> => <<"!0a0b0c0d">>, <<"bridge">> => <<"home">>},
+                 mtc:req(<<"r1">>, <<"text">>, #{to => <<"!0a0b0c0d">>, bridge => "home",
+                                                 channel => 1, timeout => 60, message => "hi"})).
+
 compact_test() ->
     Full = mtp:decode(mtp:encode(#{to => 5, decoded => #{portnum => 'TEXT_MESSAGE_APP'}},
                                  mesh_packet),

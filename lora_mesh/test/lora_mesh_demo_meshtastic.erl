@@ -44,7 +44,8 @@
 %%
 %% Every few seconds something happens on air; anything a teammate sends
 %% is printed by the director, and a node that gets a direct message
-%% answers "got it: ...".
+%% sends its ACK and answers "got it: ...". Nobody has any other node
+%% number: the board gives up on it, as firmware does (MAX_RETRANSMIT).
 %%
 -module(lora_mesh_demo_meshtastic).
 -behaviour(gen_server).
@@ -153,6 +154,8 @@ handle_info(tick, #state{tick = N, every_ms = EveryMs} = State) ->
 
 % a teammate's message reached one of the boards (lora_mesh sent it)
 handle_info({board_got, Board, #mesh_packet{to = To,
+                                            id = Id,
+                                            want_ack = WantAck,
                                             payload_variant = {decoded, #data{portnum = 'TEXT_MESSAGE_APP',
                                                                               payload = Text}}}},
             #state{director = Director} = State) ->
@@ -161,10 +164,22 @@ handle_info({board_got, Board, #mesh_packet{to = To,
             say("<- teammate sent to everyone through ~p: ~ts", [Board, Text]);
         {_, true} ->
             say("<- teammate sent to ~ts through ~p: ~ts", [name(To), Board, Text]),
-            later(fun() ->
-                          push(Board, text_packet(To, board_num(Board), new_id(),
-                                                  <<"got it: ", Text/binary>>, 7.5, 1))
-                  end);
+            Me = board_num(Board),
+            case is_known(To) of
+                true ->
+                    [push(Board, lora_mesh_fake_node:ack_packet(To, Me, Id, 'NONE')) || WantAck],
+                    later(fun() ->
+                                  push(Board, text_packet(To, Me, new_id(),
+                                                          <<"got it: ", Text/binary>>, 7.5, 1))
+                          end);
+                false ->
+                    say("   nobody has that number: no ACK"),
+                    later(fun() ->
+                                  [push(Board, lora_mesh_fake_node:ack_packet(Me, Me, Id,
+                                                                              'MAX_RETRANSMIT'))
+                                   || WantAck]
+                          end)
+            end;
         {_, false} ->
             say("<- teammate sent to ~ts through ~p: ~ts (the director answers)",
                 [name(To), Board, Text])
@@ -444,6 +459,10 @@ board_num(hill) -> ?HILL.
 
 board_name(home) -> <<"Home gw">>;
 board_name(hill) -> <<"Hill gw">>.
+
+%% the nodes of this mesh, the two boards included
+is_known(Num) ->
+    lists:member(Num, [?HOME, ?HILL, ?HILL_TOP, ?SCHOOL, ?FARM, ?TRACKER, ?DAVE]).
 
 name(?HILL_TOP) -> <<"Hill top">>;
 name(?SCHOOL) -> <<"School">>;

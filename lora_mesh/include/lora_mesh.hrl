@@ -79,6 +79,17 @@
     channel = 0      :: non_neg_integer(),
     text             :: unicode:chardata()}).
 
+%% One request from <prefix>/req (0.4.3): something to send into the mesh
+%% and wait for the answer to. The answer goes to <prefix>/resp/<ref>.
+-record(mesh_req, {
+    ref                    :: binary(),              % the asker's own name for it
+    type                   :: binary(),              % <<"text">>, ... (lora_mesh_request)
+    bridge = any           :: any | atom(),
+    to = 16#FFFFFFFF       :: non_neg_integer(),
+    channel = 0            :: non_neg_integer(),
+    timeout_ms = 30000     :: pos_integer(),
+    args = #{}             :: map()}).               % the whole JSON, for the type's own fields
+
 %% Record -> map with every field, for JSON
 %% (lorawan-server's ?to_map drops default values; here all fields are kept).
 -define(to_map(Record, RecData),
