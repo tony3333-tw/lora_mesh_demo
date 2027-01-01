@@ -1,0 +1,5 @@
+<erl>
+out(_A) ->
+    [{header, {cache_control, "no-store"}},
+     {ehtml, lmwl_page:live(lmw_store:view())}].
+</erl>

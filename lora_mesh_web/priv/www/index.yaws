@@ -1,0 +1,7 @@
+<erl>
+%% no-cache: a reload must always get the page of the running version
+out(_A) ->
+    [{header, {cache_control, "no-cache"}},
+     {html, "<!DOCTYPE html>\n"},
+     {ehtml, lmw_page:page(lmw_store:view(), lmw_page:version())}].
+</erl>

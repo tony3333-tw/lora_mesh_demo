@@ -1,0 +1,123 @@
+/* lora_mesh_web: one page, light or dark as the computer is set */
+
+:root {
+    color-scheme: light dark;
+    --back: #f6f7f4;
+    --card: #ffffff;
+    --text: #1f2a24;
+    --quiet: #5e6b63;
+    --line: #dde3dc;
+    --up: #1d7f4e;
+    --down: #b3261e;
+    --unknown: #8a8f8b;
+}
+
+@media (prefers-color-scheme: dark) {
+    :root {
+        --back: #151a17;
+        --card: #1d2420;
+        --text: #e6ebe7;
+        --quiet: #9aa69e;
+        --line: #313a34;
+        --up: #57c48b;
+        --down: #f2877f;
+        --unknown: #8a948d;
+    }
+}
+
+body {
+    margin: 0 auto;
+    max-width: 64rem;
+    padding: 1rem;
+    background: var(--back);
+    color: var(--text);
+    font: 1rem/1.5 system-ui, sans-serif;
+}
+
+h1 {
+    margin: 0 0 0.75rem;
+    font-size: 1.5rem;
+}
+
+.status {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 1.25rem;
+    margin-bottom: 1rem;
+}
+
+.light::before {
+    content: "";
+    display: inline-block;
+    width: 0.65rem;
+    height: 0.65rem;
+    margin-right: 0.45rem;
+    border-radius: 50%;
+    background: var(--unknown);
+}
+
+.light.up::before {
+    background: var(--up);
+}
+
+.light.down {
+    color: var(--down);
+}
+
+.light.down::before {
+    background: var(--down);
+}
+
+.light.unknown,
+.clock,
+small,
+footer {
+    color: var(--quiet);
+}
+
+.clock {
+    margin-left: auto;
+}
+
+main {
+    overflow-x: auto;
+}
+
+table {
+    width: 100%;
+    border-collapse: collapse;
+    background: var(--card);
+    border: 1px solid var(--line);
+}
+
+th,
+td {
+    padding: 0.5rem 0.75rem;
+    border-bottom: 1px solid var(--line);
+    text-align: left;
+    white-space: nowrap;
+}
+
+td,
+.clock {
+    font-variant-numeric: tabular-nums;
+}
+
+th {
+    color: var(--quiet);
+    font-size: 0.875rem;
+    font-weight: 600;
+}
+
+.heard + .heard {
+    margin-left: 0.75rem;
+}
+
+footer {
+    margin-top: 1rem;
+    font-size: 0.875rem;
+}
+
+a {
+    color: inherit;
+}

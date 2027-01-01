@@ -1,0 +1,14 @@
+<erl>
+%% is this tab's page (?v=) still the running one?
+out(A) ->
+    lmwl_page:update(query(A, "v"), lmwl_page:version()).
+
+%% a query field; a missing field is empty
+query(A, Name) ->
+    case yaws_api:queryvar(A, Name) of
+        {ok, Value} ->
+            Value;
+        undefined ->
+            ""
+    end.
+</erl>

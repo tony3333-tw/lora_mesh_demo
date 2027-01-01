@@ -10,6 +10,7 @@ Runs a live demo with fake radios, so no hardware is needed to try it.
 | `lora_mesh_examples/` | meshcore_py's examples rewritten in Erlang and LFE, as MQTT clients of lora_mesh | MIT |
 | `meshtastic_examples/` | Meshtastic-Python-Examples rewritten in Erlang and LFE, as clients of lora_mesh over MQTT (20 examples; the admin ones wait for lora_mesh 0.4.4) | GPL-3.0 |
 | `meshtastic_examples_ex/` | Elixir twins of some of those examples (`messages`, `myinfo`, `packets`), run with `mtx` | GPL-3.0 |
+| `lora_mesh_web/` | a web page that shows the nodes, with Yaws and htmx, in Erlang and LFE, as an MQTT client of lora_mesh | MIT |
 | `docs/` | guides and exercises for each version, with diagrams | MIT |
 | `lora_demo.sh` | tmux demo: server, bot, manual send and MQTT in four panes | MIT |
 
@@ -113,6 +114,7 @@ cd lora_mesh_client && . .venv/bin/activate && pip install pytest && python -m p
 - `lora_mesh_examples/README.md`: the Erlang and LFE examples (`lme contacts`, `lme chat --lfe`, ...)
 - `meshtastic_examples/README.md`: the Meshtastic examples through lora_mesh (`mte nodedb --lfe`, `mte dm -d School`, ...), and what waits for lora_mesh 0.4.4
 - `meshtastic_examples_ex/README.md`: the Elixir examples (`mtx myinfo`, ...)
+- `lora_mesh_web/README.md`: the web page
 - `docs/README.md`: guides and exercises for each version
 
 GitHub Actions builds and tests `lora_mesh`, `meshtastic_examples` (Erlang and LFE) and

@@ -1,0 +1,12 @@
+{application, lora_mesh_web,
+ [{description, "A web page for lora_mesh, with Yaws and htmx (an MQTT client)"},
+  {vsn, "0.1.0"},
+  {registered, [lmw_sup,
+                lmw_mqtt]},
+  {mod, {lmw_app, []}},
+  %% yaws is not here: lmw_app starts it (yaws:start_embedded/4)
+  {applications, [kernel,
+                  stdlib,
+                  emqtt]},
+  {env, []},
+  {licenses, ["MIT"]}]}.

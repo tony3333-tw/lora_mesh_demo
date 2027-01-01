@@ -13,11 +13,13 @@ on:
     paths:
       - "lora_mesh/**"
       - "meshtastic_examples/**"
+      - "lora_mesh_web/**"
       - ".github/workflows/erlang.yml"
   pull_request:
     paths:
       - "lora_mesh/**"
       - "meshtastic_examples/**"
+      - "lora_mesh_web/**"
       - ".github/workflows/erlang.yml"
 
 jobs:
@@ -56,3 +58,20 @@ jobs:
       - run: rebar3 eunit
       - run: rebar3 escriptize
       - run: ./_build/default/bin/mte
+
+  lora_mesh_web:
+    name: lora_mesh_web (Erlang + LFE) / OTP 27
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: lora_mesh_web
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: erlef/setup-beam@v1
+        with:
+          otp-version: "27"
+          rebar3-version: "3.24"
+
+      - run: rebar3 eunit
