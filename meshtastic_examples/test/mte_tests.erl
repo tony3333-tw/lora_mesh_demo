@@ -116,6 +116,33 @@ request_test() ->
     ?assertMatch(<<"Node info received:\n", _/binary>>,
                  Both(#{<<"user">> => #{<<"long_name">> => <<"School">>}})).
 
+send_test() ->
+    Both = fun(What, Opts) ->
+                   Fields = mte_send:fields(What, Opts),
+                   ?assertEqual(Fields, mtl_send:fields(What, Opts)),
+                   Fields
+           end,
+    Place = #{lat => 24.147, lon => 120.673},
+    ?assertEqual(#{<<"what">> => <<"position">>,
+                   <<"position">> => #{<<"latitude">> => 24.147, <<"longitude">> => 120.673,
+                                       <<"altitude">> => 85}},
+                 Both("position", Place#{alt => 85})),
+    ?assertEqual(#{<<"what">> => <<"position">>,
+                   <<"position">> => #{<<"latitude">> => 24.147, <<"longitude">> => 120.673}},
+                 Both("position", Place)),
+    ?assertEqual(#{<<"what">> => <<"nodeinfo">>}, Both("nodeinfo", #{})),
+    ?assertMatch(#{<<"what">> := <<"telemetry">>,
+                   <<"telemetry">> := #{<<"device_metrics">> := #{<<"battery_level">> := 69}}},
+                 Both("device", #{})),
+    ?assertMatch(#{<<"telemetry">> := #{<<"environment_metrics">> := _}}, Both("environment", #{})),
+    %% a waypoint has the time in it, so the two may differ by a second
+    [?assertMatch(#{<<"waypoint">> := #{<<"name">> := <<"Meet here">>, <<"latitude">> := 24.147}},
+                  M:fields("waypoint", Place#{message => "Meet here"}))
+     || M <- [mte_send, mtl_send]],
+    %% no default position
+    [?assertError({missing_option, _}, M:fields(What, #{}))
+     || M <- [mte_send, mtl_send], What <- ["position", "waypoint"]].
+
 compact_test() ->
     Full = mtp:decode(mtp:encode(#{to => 5, decoded => #{portnum => 'TEXT_MESSAGE_APP'}},
                                  mesh_packet),

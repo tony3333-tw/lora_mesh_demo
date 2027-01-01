@@ -35,8 +35,7 @@
 %%   maps:get(<<"text">>, Rx),
 %%   mtc:disconnect(C).
 %%
-%% Sending telemetry, positions, ... (0.4.3) and admin (0.4.4) are still
-%% to come; see README.md.
+%% Admin (lora_mesh 0.4.4) is still to come; see README.md.
 %%
 -module(mtc).
 
@@ -342,6 +341,9 @@ send_text(#{conn := Conn, prefix := Prefix}, Text, Opts) ->
 %%   <<"request">>      #{<<"what">> => W}   answer: that node's data. W is
 %%                      telemetry, environment, power, local_stats,
 %%                      position or nodeinfo (binaries)
+%%   <<"send">>         #{<<"what">> => W, <<"position">> => ...}
+%%                      our data, to everyone without "to". Answer: the
+%%                      ACK, or "sent" when nobody can confirm it
 %% Opts: to => Id, channel => N, bridge => Name as for send_text/3, and
 %%   hop_limit => N  how many times it may be repeated on its way (3)
 %%   timeout => S    how long lora_mesh waits for the answer (30)

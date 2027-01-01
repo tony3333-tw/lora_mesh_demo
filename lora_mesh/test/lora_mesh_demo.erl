@@ -185,6 +185,22 @@ handle_info({tastic_sent, #mesh_packet{to = To, id = Id,
     reply_later(fun() -> Tastic ! {push, {packet, Answer}} end),
     {noreply, State};
 
+% a teammate sends data on Meshtastic: a position, telemetry, node info or waypoint
+handle_info({tastic_sent, #mesh_packet{to = To, id = Id, want_ack = WantAck,
+                                       payload_variant = {decoded, #data{portnum = Port, payload = Payload}}}},
+            #state{tastic = Tastic} = State)
+  when Port =:= 'POSITION_APP'; Port =:= 'TELEMETRY_APP';
+       Port =:= 'NODEINFO_APP'; Port =:= 'WAYPOINT_APP' ->
+    ToName = case To of
+                 ?MESH_BROADCAST -> <<"everyone">>;
+                 _ -> tastic_name(To)
+             end,
+    say("<- teammate sends to ~ts on Meshtastic: ~ts",
+        [ToName, json:encode(lora_mesh_json:app(Port, Payload))]),
+    Ack = lora_mesh_fake_node:ack_packet(To, ?HOME_NODE, Id, 'NONE'),
+    [reply_later(fun() -> Tastic ! {push, {packet, Ack}} end) || WantAck],
+    {noreply, State};
+
 % what teammates sent through the Meshtastic node
 handle_info({tastic_sent, #mesh_packet{to = To, id = Id, want_ack = WantAck, payload_variant = {decoded, #data{payload = Text}}}},
             #state{tastic = Tastic} = State) ->

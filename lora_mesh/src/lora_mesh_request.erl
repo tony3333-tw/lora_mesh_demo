@@ -15,6 +15,10 @@
 %%                POSITION_APP or            node's data; what is one of
 %%                NODEINFO_APP               telemetry | environment | power |
 %%                                           local_stats | position | nodeinfo
+%%   send         our own data: TELEMETRY_,  to one node: the ACK, as for text;
+%%                POSITION_, NODEINFO_ or    to everyone: nobody answers, so
+%%                WAYPOINT_APP               "sent" if our radio has reported
+%%                                           no error after 2 s
 %%
 %% Two kinds of ACK reach a Meshtastic sender:
 %%   from the destination    it has the message: "ack": "received"
@@ -38,10 +42,23 @@
 -module(lora_mesh_request).
 
 -export([data/2]).
+-export([wait/1]).
 -export([answer/3]).
+-export([own/2]).
 
 -include("lora_mesh.hrl").
 -include("meshtastic/mesh.hrl").
+
+%% to everyone: how long an error from our own radio may take
+-define(SENT_MS, 2000).
+
+%% a waypoint without an expiry time is shown for an hour
+-define(WAYPOINT_S, 3600).
+
+%% firmware's buffers for a waypoint's texts, less the closing zero
+%% (mesh.options); a longer one does not decode there
+-define(WAYPOINT_NAME_MAX, 29).
+-define(WAYPOINT_DESCRIPTION_MAX, 99).
 
 %% What to send: {ok, #data{}}, or {error, Reason} if the request is not
 %% complete. Me is our radio's own #node_info{}.
@@ -64,8 +81,18 @@ data(#mesh_req{type = <<"traceroute">>}, _Me) ->
                want_response = true}};
 data(#mesh_req{type = <<"request">>, what = What}, Me) ->
     ask(What, Me);
+data(#mesh_req{type = <<"send">>, what = What, data = Data}, Me) ->
+    send(What, Data, Me);
 data(#mesh_req{}, _Me) ->
     {error, unknown_type}.
+
+%% How long to wait for the answer, and what to say if none comes
+%% (undefined: a timeout)
+-spec wait(#mesh_req{}) -> {pos_integer(), #mesh_answer{} | undefined}.
+wait(#mesh_req{type = <<"send">>, to = ?MESH_BROADCAST, timeout_ms = Ms}) ->
+    {min(Ms, ?SENT_MS), #mesh_answer{ack = sent}};
+wait(#mesh_req{timeout_ms = Ms}) ->
+    {Ms, undefined}.
 
 %% A packet with our request_id came in. MyNum is our radio's number.
 %% The bridge fills in ref, type, what, to and bridge.
@@ -91,6 +118,27 @@ answer(#mesh_req{type = Type, to = To} = Req, MyNum,
     end;
 answer(_Req, _MyNum, _Packet) ->
     ignore.
+
+%% Our radio's own #node_info{} comes once, when we connect. Its later
+%% telemetry and node info are packets from itself: keep those, so that
+%% we do not send yesterday's battery.
+-spec own(#node_info{} | undefined, #mesh_packet{}) -> #node_info{} | undefined.
+own(#node_info{num = Num} = Me,
+    #mesh_packet{from = Num, payload_variant = {decoded, #data{portnum = Port, payload = Payload}}})
+  when Port =:= 'TELEMETRY_APP'; Port =:= 'NODEINFO_APP' ->
+    Msg = case Port of
+              'TELEMETRY_APP' -> telemetry;
+              'NODEINFO_APP' -> user
+          end,
+    try meshtastic_pb:decode_msg(iolist_to_binary(Payload), Msg) of
+        #telemetry{variant = {device_metrics, Metrics}} -> Me#node_info{device_metrics = Metrics};
+        #user{} = User -> Me#node_info{user = User};
+        _ -> Me
+    catch
+        error:_ -> Me
+    end;
+own(Me, _Packet) ->
+    Me.
 
 %%====================================================================
 %% Internal
@@ -123,13 +171,78 @@ ask(_, _Me) ->
     {error, unknown_what}.
 
 ask_telemetry(Variant) ->
-    ask_data('TELEMETRY_APP', #telemetry{time = erlang:system_time(second),
-                                         variant = Variant}).
+    ask_data('TELEMETRY_APP', telemetry(Variant)).
 
 ask_data(Port, Rec) ->
+    {ok, Data} = send_data(Port, Rec),
+    {ok, Data#data{want_response = true}}.
+
+%% Our own data for the others. Data is the JSON the asker gave; without
+%% it, telemetry and nodeinfo are our radio's own.
+send(<<"nodeinfo">>, _Data, #node_info{user = #user{} = User}) ->
+    send_data('NODEINFO_APP', User);
+send(<<"nodeinfo">>, _Data, _Me) ->
+    {error, no_own_user};
+send(<<"telemetry">>, #{<<"telemetry">> := #{<<"device_metrics">> := Json}}, _Me) ->
+    send_telemetry(device_metrics, #device_metrics{}, Json);
+send(<<"telemetry">>, #{<<"telemetry">> := _}, _Me) ->
+    {error, bad_data};
+send(<<"telemetry">>, _Data, #node_info{device_metrics = #device_metrics{} = Metrics}) ->
+    send_data('TELEMETRY_APP', telemetry({device_metrics, Metrics}));
+send(<<"environment">>, #{<<"telemetry">> := #{<<"environment_metrics">> := Json}}, _Me) ->
+    send_telemetry(environment_metrics, #environment_metrics{}, Json);
+send(<<"environment">>, #{<<"telemetry">> := _}, _Me) ->
+    {error, bad_data};
+send(<<"position">>, #{<<"position">> := Json}, _Me) ->
+    place(Json, #position{time = erlang:system_time(second)},
+          fun(Pos, Lat, Lon) ->
+                  send_data('POSITION_APP', Pos#position{latitude_i = Lat, longitude_i = Lon})
+          end);
+send(<<"waypoint">>, #{<<"waypoint">> := Json}, #node_info{num = MyNum}) ->
+    %% locked_to: only our radio may change it
+    place(Json, #waypoint{id = rand:uniform(16#FFFFFFFE),
+                          expire = erlang:system_time(second) + ?WAYPOINT_S,
+                          locked_to = MyNum},
+          fun(#waypoint{name = Name, description = Description}, _Lat, _Lon)
+                when byte_size(Name) > ?WAYPOINT_NAME_MAX;
+                     byte_size(Description) > ?WAYPOINT_DESCRIPTION_MAX ->
+                  {error, too_long};
+             (Waypoint, Lat, Lon) ->
+                  send_data('WAYPOINT_APP', Waypoint#waypoint{latitude_i = Lat, longitude_i = Lon})
+          end);
+send(What, _Data, _Me) ->
+    case lists:member(What, [<<"telemetry">>, <<"environment">>, <<"position">>, <<"waypoint">>]) of
+        true -> {error, no_data};
+        false -> {error, unknown_what}
+    end.
+
+send_data(Port, Rec) ->
     {ok, #data{portnum = Port,
-               payload = meshtastic_pb:encode_msg(Rec),
-               want_response = true}}.
+               payload = meshtastic_pb:encode_msg(Rec)}}.
+
+send_telemetry(Kind, Empty, Json) when is_map(Json), map_size(Json) > 0 ->
+    case lora_mesh_json:to_record(Empty, Json) of
+        {ok, Metrics} -> send_data('TELEMETRY_APP', telemetry({Kind, Metrics}));
+        {error, Reason} -> {error, Reason}
+    end;
+send_telemetry(_Kind, _Empty, _Json) ->
+    {error, bad_data}.
+
+telemetry(Variant) ->
+    #telemetry{time = erlang:system_time(second),
+               variant = Variant}.
+
+%% A position or waypoint: degrees in the JSON, 1e-7 degrees on air. Rec
+%% has the defaults; Fun gets it with the JSON's other fields filled in.
+place(#{<<"latitude">> := Lat, <<"longitude">> := Lon} = Json, Rec, Fun)
+  when is_number(Lat), Lat >= -90, Lat =< 90,
+       is_number(Lon), Lon >= -180, Lon =< 180 ->
+    case lora_mesh_json:to_record(Rec, maps:without([<<"latitude">>, <<"longitude">>], Json)) of
+        {ok, Rec2} -> Fun(Rec2, round(Lat * 10000000), round(Lon * 10000000));
+        {error, Reason} -> {error, Reason}
+    end;
+place(_Json, _Rec, _Fun) ->
+    {error, bad_data}.
 
 %% The other node's data as in mesh/packet (telemetry, position or user),
 %% and how well our radio heard it
@@ -145,10 +258,12 @@ reply(#mesh_packet{from = From, rx_snr = Snr, rx_rssi = Rssi,
                                 data = Map}}
     end.
 
-routing(#mesh_req{type = <<"text">>, to = To}, _MyNum, To, 'NONE') ->
+routing(#mesh_req{type = Type, to = To}, _MyNum, To, 'NONE')
+  when Type =:= <<"text">>; Type =:= <<"send">> ->
     {done, #mesh_answer{ack = received,
                         from = lora_mesh_node:node_id(To)}};
-routing(#mesh_req{type = <<"text">>}, MyNum, MyNum, 'NONE') ->
+routing(#mesh_req{type = Type}, MyNum, MyNum, 'NONE')
+  when Type =:= <<"text">>; Type =:= <<"send">> ->
     {note, #mesh_answer{ack = relayed}};
 routing(#mesh_req{to = To}, _MyNum, To, 'NONE') ->
     {note, #mesh_answer{error = no_reply}};

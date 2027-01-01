@@ -90,7 +90,9 @@
     hop_limit = 3          :: 1..7,                  % how many times it may be repeated
     timeout_ms = 30000     :: pos_integer(),
     text                   :: binary() | undefined,  % for <<"text">>
-    what                   :: binary() | undefined}). % for <<"request">>: <<"telemetry">>, ...
+    what                   :: binary() | undefined,  % for <<"request">>, <<"send">>: <<"telemetry">>, ...
+    %% for <<"send">>: #{<<"position">> | <<"telemetry">> | <<"waypoint">> => JSON map}
+    data = #{}             :: map()}).
 
 %% One node on the way of a traceroute: it heard the packet, this well
 -record(mesh_hop, {
@@ -107,8 +109,8 @@
     to                     :: binary() | undefined,
     from                   :: binary() | undefined,  % who answered
     error                  :: atom() | integer(),    % timeout, 'MAX_RETRANSMIT', ...
-    %% <<"text">>
-    ack                    :: received | relayed | undefined,
+    %% <<"text">>, <<"send">>
+    ack                    :: received | relayed | sent | undefined,
     %% <<"traceroute">>
     my_id                  :: binary() | undefined,  % our own radio
     towards                :: [#mesh_hop{}] | undefined,

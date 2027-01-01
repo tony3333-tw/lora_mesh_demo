@@ -52,6 +52,8 @@ mte dm -d '!12345678' -m "hello"  # nobody has that number: No ACK: MAX_RETRANSM
 mte traceroute -d School          # Home gw --> Hill top (9.5dB) --> School (-3.5dB), and back
 mte request -d Farm               # its battery, voltage, ...
 mte request -d Tracker --what position
+mte send --what position --lat 24.147 --lon 120.673 --alt 85
+mte send --what waypoint --lat 24.146 --lon 120.679 -m "Meet here" -d School
 mte chat -d "Hill top"            # type lines; "quit" ends
 mte autoresponder -c 1
 mte packets                       # every packet, parsed by port
@@ -75,6 +77,7 @@ to any example to run the LFE version.
 | `dm` | send-direct-message.py | `-d NODE -m TEXT`, `--timeout S` for the ACK (30), `--wait S` for answers (10); needs lora_mesh 0.4.3 |
 | `traceroute` | send-traceroute-simple.py, print-traceroute.py | `-d NODE`, `--hop-limit N` (3), `--timeout S` (60); needs lora_mesh 0.4.3 |
 | `request` | request-telemetry-simple.py, request-enviroment-metrics.py, request-position.py, request-nodeinfo.py | `-d NODE`, `--what telemetry` (or `environment`, `power`, `local_stats`, `position`, `nodeinfo`), `--timeout S` (60); needs lora_mesh 0.4.3 |
+| `send` | send-position.py, send-nodeinfo.py, send-telemetry.py, send-device-metrics.py, send-environment-metrics.py, send-waypoint.py | `--what position` (or `nodeinfo`, `telemetry`, `device`, `environment`, `waypoint`), `--lat --lon --alt`, `-m NAME` and `--expire S` (3600) for a waypoint, `-d NODE`, `-c N`; needs lora_mesh 0.4.3 |
 | `nodedb` | print-nodedb.py | `--json`, `--all` (MeshCore nodes too) |
 | `packets` | print-packets.py, print-packets-basic.py, print-packets-json.py, print-packets-json-log.py, print-packets-json-log-and-plot.py | none, `--raw`, `--json`, `--log FILE`, `--counts` |
 | `myinfo` | print-myNodeInfo | `--bridge ID` |
@@ -132,6 +135,10 @@ rebar3 shell
 - **request** says "has the question, but did not answer" when only the ACK came. Real nodes do that
   on purpose: they send their position once per 3 minutes, and may send their node info to the same
   asker only once per 12 hours. `NO_RESPONSE` means the node has no such data (no thermometer, say).
+- **send** has no default position: the others believe what we send, and send-position.py's 45, -120
+  would put your radio in the USA on everyone's map. `device` and `environment` do send sample values
+  (69 %, 25.2 °C), so use those two in the demo, or with `-d` to a friend. To everyone, the answer is
+  only "our radio has it"; with `-d` the node confirms it.
 - **nodedb** lists every node any bridge has heard, with which bridges heard it and their SNR.
   It has no per-node SNR, hops, channel use or MAC address.
 - **autoresponder** does not answer its own reply text, so two of them don't answer each other

@@ -53,6 +53,62 @@ ref_test() ->
     ?assertEqual({error, no_ref}, parse("{\"type\":\"text\"}")),
     ?assertMatch({error, _}, parse("not json")).
 
+send_parse_test() ->
+    ?assertMatch({ok, #mesh_req{type = <<"send">>,
+                                what = <<"position">>,
+                                to = ?MESH_BROADCAST,
+                                data = #{<<"position">> := #{<<"latitude">> := 24.147}}}},
+                 parse("{\"ref\":\"a1\",\"type\":\"send\",\"what\":\"position\","
+                       "\"position\":{\"latitude\":24.147,\"longitude\":120.673}}")).
+
+%% the JSON of a send -> what goes on air
+send_data_test() ->
+    Me = #node_info{num = 7,
+                    user = #user{long_name = <<"Home gw">>},
+                    device_metrics = #device_metrics{battery_level = 101}},
+    Send = fun(What, Data) ->
+                   Req = #mesh_req{ref = <<"a1">>, type = <<"send">>, what = What, data = Data},
+                   case lora_mesh_request:data(Req, Me) of
+                       {ok, #data{portnum = Port, payload = Payload, want_response = Want}} ->
+                           ?assertNotEqual(true, Want),
+                           {Port, lora_mesh_json:app(Port, iolist_to_binary(Payload))};
+                       {error, Reason} ->
+                           Reason
+                   end
+           end,
+    Place = #{<<"latitude">> => 24.147, <<"longitude">> => 120.673},
+    Pos = fun(More) -> #{<<"position">> => maps:merge(Place, More)} end,
+    Way = fun(More) -> #{<<"waypoint">> => maps:merge(Place, More)} end,
+    Tel = fun(Kind, Values) -> #{<<"telemetry">> => #{Kind => Values}} end,
+    ?assertMatch({'POSITION_APP', #{position := #{latitude := 24.147, longitude := 120.673, altitude := 85}}},
+                 Send(<<"position">>, Pos(#{<<"altitude">> => 85.0}))),
+    ?assertMatch({'NODEINFO_APP', #{user := #{long_name := <<"Home gw">>}}}, Send(<<"nodeinfo">>, #{})),
+    %% telemetry: the radio's own, or given
+    ?assertMatch({_, #{telemetry := #{device_metrics := #{battery_level := 101}}}},
+                 Send(<<"telemetry">>, #{})),
+    ?assertMatch({_, #{telemetry := #{device_metrics := #{battery_level := 69}}}},
+                 Send(<<"telemetry">>, Tel(<<"device_metrics">>, #{<<"battery_level">> => 69}))),
+    ?assertMatch({_, #{telemetry := #{environment_metrics := #{temperature := 25.5}}}},
+                 Send(<<"environment">>, Tel(<<"environment_metrics">>, #{<<"temperature">> => 25.5}))),
+    {'WAYPOINT_APP', #{waypoint := Waypoint}} = Send(<<"waypoint">>, Way(#{<<"name">> => <<"Meet here">>})),
+    ?assertMatch(#{name := <<"Meet here">>, latitude_i := 241470000, locked_to := 7, id := _}, Waypoint),
+    ?assert(maps:get(expire, Waypoint) > erlang:system_time(second) + 3500),
+    %% mistakes
+    ?assertEqual(no_data, Send(<<"position">>, #{})),
+    ?assertEqual(no_data, Send(<<"environment">>, #{})),
+    ?assertEqual(unknown_what, Send(<<"power">>, #{})),
+    ?assertEqual(unknown_what, Send(undefined, #{})),
+    ?assertEqual(bad_data, Send(<<"position">>, #{<<"position">> => #{<<"latitude">> => 24.147}})),
+    ?assertEqual(bad_data, Send(<<"position">>, #{<<"position">> => 7})),
+    ?assertEqual(bad_data, Send(<<"position">>, Pos(#{<<"latitude">> => 91}))),
+    ?assertEqual(bad_data, Send(<<"position">>, Pos(#{<<"altitude">> => <<"high">>}))),
+    ?assertEqual(bad_data, Send(<<"position">>, Pos(#{<<"colour">> => 1}))),
+    ?assertEqual(bad_data, Send(<<"telemetry">>, Tel(<<"device_metrics">>, #{<<"battery_level">> => -1}))),
+    ?assertEqual(bad_data, Send(<<"telemetry">>, Tel(<<"device_metrics">>, #{}))),
+    ?assertEqual(bad_data, Send(<<"environment">>, Tel(<<"device_metrics">>, #{<<"battery_level">> => 1}))),
+    ?assertEqual(bad_data, Send(<<"waypoint">>, Way(#{<<"name">> => 7}))),
+    ?assertEqual(too_long, Send(<<"waypoint">>, Way(#{<<"name">> => binary:copy(<<"x">>, 30)}))).
+
 %% #mesh_answer{} -> the JSON of mesh/resp/<ref>: what lora_mesh/README.md says
 encode_test() ->
     Json = fun(Answer) -> json:decode(lora_mesh_connector_mqtt:encode_answer(Answer)) end,
@@ -243,6 +299,55 @@ no_reply_test_() ->
                       ?assertMatch(#mesh_answer{error = unknown_what}, answer())
               end).
 
+%% to one node: its ACK, as for a text
+send_to_one_test_() ->
+    with_node(fun(#mesh_packet{id = Id, to = ?SCHOOL, want_ack = true,
+                               payload_variant = {decoded, #data{portnum = 'NODEINFO_APP'}}}) ->
+                      [ack(?SCHOOL, Id, 'NONE')]
+              end,
+              fun() ->
+                      ok = ask(send(<<"nodeinfo">>)),
+                      ?assertMatch(#mesh_answer{error = undefined, ack = received,
+                                                type = <<"send">>, what = <<"nodeinfo">>},
+                                   answer())
+              end).
+
+%% to everyone: no ACK asked for; "sent" after two seconds, or the
+%% radio's own error before that
+send_to_everyone_test_() ->
+    with_node(fun(#mesh_packet{id = Id, to = ?MESH_BROADCAST, want_ack = false,
+                               payload_variant = {decoded, #data{portnum = Port}}}) ->
+                      case Port of
+                          'NODEINFO_APP' -> [];
+                          'TELEMETRY_APP' -> [ack(?MY_NUM, Id, 'RATE_LIMIT_EXCEEDED')]
+                      end
+              end,
+              fun() ->
+                      Everyone = (send(<<"nodeinfo">>))#mesh_req{to = ?MESH_BROADCAST, timeout_ms = 30000},
+                      ok = ask(Everyone),
+                      ?assertEqual(none, answer(1000)),
+                      ?assertMatch(#mesh_answer{error = undefined, ack = sent, from = undefined}, answer(2000)),
+                      ok = ask(Everyone#mesh_req{what = <<"telemetry">>}),
+                      ?assertMatch(#mesh_answer{error = 'RATE_LIMIT_EXCEEDED', ack = undefined}, answer(1000))
+              end).
+
+%% our radio's battery changes after we connected: send the new one
+own_telemetry_test_() ->
+    with_node(fun(#mesh_packet{payload_variant = {decoded, #data{portnum = 'NODEINFO_APP'}}}) ->
+                      Metrics = #device_metrics{battery_level = 55},
+                      [data(?MY_NUM, 0, 'TELEMETRY_APP', #telemetry{variant = {device_metrics, Metrics}})];
+                 (#mesh_packet{id = Id, payload_variant = {decoded, #data{payload = Payload}}}) ->
+                      #telemetry{variant = {device_metrics, #device_metrics{battery_level = 55}}} =
+                          meshtastic_pb:decode_msg(Payload, telemetry),
+                      [ack(?SCHOOL, Id, 'NONE')]
+              end,
+              fun() ->
+                      ok = ask(send(<<"nodeinfo">>)),
+                      ?assertMatch(#mesh_answer{error = timeout}, answer()),
+                      ok = ask(send(<<"telemetry">>)),
+                      ?assertMatch(#mesh_answer{ack = received}, answer())
+              end).
+
 %% two at once: each ACK finds its own request
 two_requests_test_() ->
     with_node(fun(#mesh_packet{id = Id, to = To}) ->
@@ -330,6 +435,9 @@ text() ->
 
 traceroute() ->
     (text())#mesh_req{type = <<"traceroute">>, text = undefined}.
+
+send(What) ->
+    (text())#mesh_req{type = <<"send">>, text = undefined, what = What}.
 
 what(What) ->
     (text())#mesh_req{type = <<"request">>, text = undefined, what = What}.

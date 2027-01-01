@@ -7,18 +7,21 @@ What changed in each tagged version of this repository. The newest is first.
 ### Added
 
 - lora_mesh: requests over MQTT. `mesh/req` sends something into the Meshtastic mesh, and the
-  answer comes back on `mesh/resp/<ref>`. Three types so far: `"text"`, a direct message and its
-  ACK; `"traceroute"`, the way to a node and back; and `"request"`, a node's telemetry, position or
-  node info.
+  answer comes back on `mesh/resp/<ref>`. Four types: `"text"`, a direct message and its ACK;
+  `"traceroute"`, the way to a node and back; `"request"`, a node's telemetry, position or node info;
+  and `"send"`, our own telemetry, position, node info or a waypoint.
   See "Requests" in `lora_mesh/README.md`.
 - `mte dm` (Erlang and LFE) waits for the ACK, with `--timeout S`.
-- `mte traceroute` and `mte request` (Erlang and LFE) are back, now through lora_mesh.
+- `mte traceroute`, `mte request` and `mte send` (Erlang and LFE) are back, now through lora_mesh.
 - The demos' fake Meshtastic boards send ACKs and answer traceroutes and requests. In the Meshtastic demo, a message to a number nobody
   has gets `MAX_RETRANSMIT`.
 
 ### Changed
 
 - `mte dm` needs lora_mesh 0.4.3.
+- `mte send` has no default position any more (in 0.3.3 it was the Python example's, in the USA):
+  `--what position` and `--what waypoint` need `--lat` and `--lon`.
+- GitHub Actions: `actions/checkout@v5`, which is made for Node.js 24.
 
 ## 0.4.2 — 2026-12-31
 

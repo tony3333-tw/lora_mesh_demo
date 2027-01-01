@@ -387,7 +387,8 @@ req(Ref, Cmd) ->
                 hop_limit = req_hop_limit(Cmd),
                 timeout_ms = req_timeout(Cmd) * 1000,
                 text = req_binary(<<"text">>, Cmd),
-                what = req_binary(<<"what">>, Cmd)}}
+                what = req_binary(<<"what">>, Cmd),
+                data = maps:with([<<"position">>, <<"telemetry">>, <<"waypoint">>], Cmd)}}
     catch
         throw:Reason ->
             {error, Ref, Reason}

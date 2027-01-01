@@ -17,6 +17,7 @@
 %%   what:    -d/--dest NODE  -m/--message TEXT  -c/--channel N
 %%            --bridge ID  --seconds S  --wait S  --every S  --all
 %%            --timeout S  --hop-limit N  --what WHAT
+%%            --lat DEG  --lon DEG  --alt M  --expire S
 %%   output:  --json  --raw  --log FILE  --counts  --topic T1,T2
 %%   decode:  --type MSG  --hex HEX  --base64 B64
 %%
@@ -35,6 +36,9 @@
          {"request", mte_request, mtl_request,
           "request-telemetry-simple.py, request-enviroment-metrics.py,\n"
           "                    request-position.py, request-nodeinfo.py"},
+         {"send", mte_send, mtl_send,
+          "send-position.py, send-nodeinfo.py, send-telemetry.py,\n"
+          "                    send-device-metrics.py, send-environment-metrics.py, send-waypoint.py"},
          {"nodedb", mte_nodedb, mtl_nodedb, "print-nodedb.py"},
          {"packets", mte_packets, mtl_packets,
           "print-packets.py, print-packets-basic.py, print-packets-json.py,\n"
@@ -125,12 +129,22 @@ options(["--wait", V | Rest], Opts) -> options(Rest, Opts#{wait => int(V)});
 options(["--timeout", V | Rest], Opts) -> options(Rest, Opts#{timeout => int(V)});
 options(["--hop-limit", V | Rest], Opts) -> options(Rest, Opts#{hop_limit => int(V)});
 options(["--what", V | Rest], Opts) -> options(Rest, Opts#{what => V});
+options(["--lat", V | Rest], Opts) -> options(Rest, Opts#{lat => num(V)});
+options(["--lon", V | Rest], Opts) -> options(Rest, Opts#{lon => num(V)});
+options(["--alt", V | Rest], Opts) -> options(Rest, Opts#{alt => int(V)});
+options(["--expire", V | Rest], Opts) -> options(Rest, Opts#{expire => int(V)});
 options(["--topic", V | Rest], Opts) -> options(Rest, Opts#{topics => string:lexemes(V, ",")});
 options(["--type", V | Rest], Opts) -> options(Rest, Opts#{type => V});
 options(["--hex", V | Rest], Opts) -> options(Rest, Opts#{hex => V});
 options(["--base64", V | Rest], Opts) -> options(Rest, Opts#{base64 => V});
 options([Other | _], _Opts) ->
     throw({bad_option, Other}).
+
+%% 24.147 or 24
+num(V) ->
+    try list_to_float(V)
+    catch error:badarg -> int(V)
+    end.
 
 int(V) ->
     try list_to_integer(V)

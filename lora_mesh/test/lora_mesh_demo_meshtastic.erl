@@ -46,6 +46,7 @@
 %% is printed by the director, and a node that gets a direct message
 %% sends its ACK and answers "got it: ...". Every node answers a traceroute,
 %% and requests for what it has (only Hill top and Farm have a thermometer).
+%% Data that a teammate sends is printed, and confirmed if it is for one node.
 %% Nobody has any other node
 %% number: the board gives up on it, as firmware does (MAX_RETRANSMIT).
 %%
@@ -222,6 +223,29 @@ handle_info({board_got, Board, #mesh_packet{to = To,
                      lora_mesh_fake_node:ack_packet(Me, Me, Id, 'MAX_RETRANSMIT')
              end,
     [later(fun() -> push(Board, Answer) end) || Director],
+    {noreply, State};
+
+% a teammate sends data: a position, telemetry, node info or waypoint
+handle_info({board_got, Board, #mesh_packet{to = To,
+                                            id = Id,
+                                            want_ack = WantAck,
+                                            payload_variant = {decoded, #data{portnum = Port,
+                                                                              payload = Payload}}}},
+            #state{director = Director} = State)
+  when Port =:= 'POSITION_APP'; Port =:= 'TELEMETRY_APP';
+       Port =:= 'NODEINFO_APP'; Port =:= 'WAYPOINT_APP' ->
+    ToName = case To of
+                 ?MESH_BROADCAST -> <<"everyone">>;
+                 _ -> name(To)
+             end,
+    say("<- teammate sends to ~ts through ~p: ~ts",
+        [ToName, Board, json:encode(lora_mesh_json:app(Port, Payload))]),
+    Me = board_num(Board),
+    Ack = case is_known(To) of
+              true -> lora_mesh_fake_node:ack_packet(To, Me, Id, 'NONE');
+              false -> lora_mesh_fake_node:ack_packet(Me, Me, Id, 'MAX_RETRANSMIT')
+          end,
+    [later(fun() -> push(Board, Ack) end) || Director, WantAck],
     {noreply, State};
 
 handle_info({'EXIT', _Pid, _Reason}, State) ->

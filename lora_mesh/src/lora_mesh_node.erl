@@ -358,7 +358,7 @@ handle_variant({config_complete_id, _}, #state{id = Id, info = Info} = State) ->
     State#state{ready = true};
 handle_variant({packet, #mesh_packet{} = Packet}, #state{id = Id} = State) ->
     route(Id, lora_mesh_router:uplink(Id, Packet)),
-    maybe_answer(Packet, State);
+    maybe_answer(Packet, State#state{me = lora_mesh_request:own(State#state.me, Packet)});
 handle_variant(_Other, State) ->
     %% config, channel, log_record, undefined, ... ignored here
     State.
@@ -370,7 +370,7 @@ handle_variant(_Other, State) ->
 start_request(Req, #state{ready = Ready} = State) when Ready =/= true ->
     reply(Req, #mesh_answer{error = not_connected}, State),
     State;
-start_request(#mesh_req{to = To, channel = Channel, hop_limit = HopLimit, timeout_ms = Ms} = Req,
+start_request(#mesh_req{to = To, channel = Channel, hop_limit = HopLimit} = Req,
               #state{pending = Pending, me = Me} = State) ->
     case lora_mesh_request:data(Req, Me) of
         {ok, Data} ->
@@ -383,9 +383,11 @@ start_request(#mesh_req{to = To, channel = Channel, hop_limit = HopLimit, timeou
                                   payload_variant = {decoded, Data}},
             case send_to_radio(State, {packet, Packet}) of
                 ok ->
+                    {Ms, Note} = lora_mesh_request:wait(Req),
                     Timer = erlang:start_timer(Ms, self(), {request, PacketId}),
                     State#state{pending = Pending#{PacketId => #pending{req = Req,
-                                                                        timer = Timer}}};
+                                                                        timer = Timer,
+                                                                        note = Note}}};
                 {error, Reason} ->
                     reply(Req, #mesh_answer{error = Reason}, State),
                     State

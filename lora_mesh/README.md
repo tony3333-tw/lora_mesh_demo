@@ -11,7 +11,8 @@ Meshtastic and MeshCore **bridges, router and node registry** in Erlang, written
   serial or Wi-Fi: text messages (direct and channel) and contacts, into the same router, registry and MQTT
   topics. See [MeshCore](#meshcore).
 - **0.4.3, requests:** send something and get the answer back (`mesh/req`, `mesh/resp/<ref>`): so far, a
-  direct message and its ACK, a traceroute, and a node's telemetry, position or node info. See [Requests](#requests).
+  direct message and its ACK, a traceroute, a node's telemetry, position or node
+  info, and sending our own. See [Requests](#requests).
 - **0.4.0, more on MQTT:** every packet (`mesh/packet/<from>`), each bridge's radio
   (`mesh/bridge/<id>/info`), whether each bridge and lora_mesh itself are connected
   (`mesh/bridge/<id>/status`, `mesh/status`). See [MQTT](#mqtt).
@@ -154,10 +155,11 @@ mesh/resp/a1  {"ref":"a1","ok":true,"type":"text","to":"!0c0c0c0c","from":"!0c0c
 | Field | |
 |---|---|
 | `ref` | required: a name you choose, so you know your own answer. Letters, digits, `-`, `_`, `.`; 64 at most. Subscribe to `mesh/resp/<ref>` **before** you send |
-| `type` | required: `"text"`, a direct message; `"traceroute"`, the way to a node; or `"request"`, a node's own data |
-| `to`, `channel`, `bridge` | as in `mesh/tx`; `to` is required |
+| `type` | required: `"text"`, a direct message; `"traceroute"`, the way to a node; `"request"`, a node's own data; or `"send"`, our data for the others |
+| `to`, `channel`, `bridge` | as in `mesh/tx`; `to` is required, except for `"send"` |
 | `text` | the message, for `"text"` |
-| `what` | for `"request"`: see below |
+| `what` | for `"request"` and `"send"`: see below |
+| `position`, `telemetry`, `waypoint` | the data, for `"send"` |
 | `hop_limit` | how many times the mesh may repeat it: 1 to 7, 3 if not given |
 | `timeout` | seconds to wait for the answer: 1 to 300, 30 if not given |
 
@@ -200,10 +202,29 @@ mesh/resp/a3  {"ref":"a3","ok":true,"type":"request","what":"telemetry","to":"!0
 heard directly). As in every Meshtastic app, the question carries our own radio's data: its name with
 `nodeinfo`, its battery with `telemetry`.
 
+**`"send"`** is the other direction: our radio tells its data to everyone, or to one node:
+
+```
+mesh/req      {"ref":"a4","type":"send","what":"position","position":{"latitude":24.147,"longitude":120.673,"altitude":85}}
+mesh/resp/a4  {"ref":"a4","ok":true,"type":"send","what":"position","to":"!ffffffff","bridge":"home","ack":"sent"}
+```
+
+| `what` | We send | Data to give |
+|---|---|---|
+| `position` | where we are | `"position":{"latitude":24.147,"longitude":120.673}`, and `altitude` if you know it |
+| `nodeinfo` | our radio's name | nothing: the radio's own |
+| `telemetry` | battery, voltage | nothing: the radio's own; or `"telemetry":{"device_metrics":{"battery_level":69}}` |
+| `environment` | temperature, humidity | `"telemetry":{"environment_metrics":{"temperature":25.2}}` |
+| `waypoint` | a point on the map | `"waypoint":{"latitude":24.146,"longitude":120.679,"name":"Meet here"}`, and `description`, `expire` (Unix time; an hour from now if not given), `icon` (an emoji's code point) |
+
+The fields have the same names as in `mesh/packet`. With `to`, the answer is the ACK, as for `"text"`. Without
+it nobody confirms: `"ack": "sent"` means our radio has it and reported no error for 2 seconds. The others believe
+what we send: a wrong position puts our radio at a wrong place on everyone's map.
+
 If it does not work: `{"ref":"a1","ok":false,"error":"timeout", ...}`. Errors in capitals come from the
 Meshtastic firmware, such as `MAX_RETRANSMIT` (nobody confirmed it), `NO_RESPONSE` (the node has no such
-data) or `RATE_LIMIT_EXCEEDED` (asked again too soon: a radio takes one text per 2 s, one telemetry or position
-per 10 s, and one traceroute per 30 s). The others are lora_mesh's:
+data) or `RATE_LIMIT_EXCEEDED` (asked again too soon: a radio takes one text per 2 s, one telemetry, position
+or waypoint per 10 s, and one traceroute per 30 s). The others are lora_mesh's:
 
 | `error` | |
 |---|---|
@@ -213,6 +234,7 @@ per 10 s, and one traceroute per 30 s). The others are lora_mesh's:
 | `no_bridge` | no such bridge, or none at all |
 | `not_supported` | a MeshCore node or bridge: requests are for Meshtastic only |
 | `no_own_user`, `bad_reply` | our radio did not tell its own name (for `nodeinfo`); the answer could not be read |
+| `no_data`, `bad_data` | `"send"` without its data; a field or value in it that does not fit |
 | `no_type`, `unknown_type`, `unknown_what`, `no_destination`, `no_text`, `too_long`, `bad_to`, `bad_channel`, `bad_hop_limit`, `bad_timeout` | a mistake in the request |
 
 Without a usable `ref` there is no topic to answer on: lora_mesh only logs a warning.

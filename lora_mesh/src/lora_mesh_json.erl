@@ -18,9 +18,12 @@
 %% number under the key Python uses (text, position, user, telemetry,
 %% routing, traceroute, neighborinfo, ...).
 %%
+%% to_record/2 is the way back, for data that comes in over MQTT.
+%%
 -module(lora_mesh_json).
 
 -export([record/1]).
+-export([to_record/2]).
 -export([packet/1]).
 -export([app/2]).
 
@@ -37,6 +40,26 @@ record(Rec) when is_tuple(Rec) ->
     lists:foldl(fun(Field, Acc) -> field(Field, Rec, Acc) end,
                 #{},
                 meshtastic_pb:find_msg_def(Name)).
+
+%% JSON map (binary keys) -> record: Rec with the map's fields filled in.
+%% Names and values must fit the message's definition. Plain fields only:
+%% numbers, true/false, text and enum names, no messages inside.
+-spec to_record(tuple(), map()) -> {ok, tuple()} | {error, bad_data}.
+to_record(Rec, Map) ->
+    Fields = meshtastic_pb:find_msg_def(element(1, Rec)),
+    try
+        Rec2 = maps:fold(fun(Key, V, Acc) ->
+                                 [{RNum, Type}] = [{R, T} || #{name := N, type := T, rnum := R} <- Fields,
+                                                             atom_to_binary(N) =:= Key],
+                                 setelement(RNum, Acc, from_json(Type, V))
+                         end,
+                         Rec,
+                         Map),
+        ok = meshtastic_pb:verify_msg(Rec2),
+        {ok, Rec2}
+    catch
+        error:_ -> {error, bad_data}
+    end.
 
 %% A received #mesh_packet{} -> map, with from_id, to_id and the
 %% decoded payload
@@ -74,6 +97,15 @@ app(Port, Payload) ->
 %%====================================================================
 %% Internal
 %%====================================================================
+
+%% verify_msg checks the rest (an integer that is too big, ...)
+from_json({enum, Enum}, V) ->
+    [Symbol] = [S || {S, _} <- meshtastic_pb:find_enum_def(Enum), atom_to_binary(S) =:= V],
+    Symbol;
+from_json(Type, V) when is_float(V), Type =/= float, Type =/= double ->
+    round(V);                                        % 85.0 for a whole number
+from_json(Type, V) when is_number(V); is_boolean(V), Type =:= bool; is_binary(V), Type =:= string ->
+    V.
 
 %% the keys of Python's protocols table (meshtastic/__init__.py)
 app_msg('TEXT_MESSAGE_APP') -> {text, text};
