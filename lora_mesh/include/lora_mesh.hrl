@@ -118,6 +118,7 @@
     %% <<"request">>
     rx_snr                 :: number() | undefined,
     rx_rssi                :: integer() | undefined,
+    hops                   :: non_neg_integer() | undefined,  % 0: heard from the node itself
     %% #{telemetry | position | user => ...} from lora_mesh_json: a map,
     %% because its fields are the firmware's, as in mesh/packet
     data                   :: map() | undefined}).

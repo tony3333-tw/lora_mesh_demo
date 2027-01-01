@@ -10,7 +10,7 @@ Meshtastic and MeshCore **bridges, router and node registry** in Erlang, written
 - **0.3, MeshCore:** a second kind of bridge, `lora_mesh_meshcore`, for MeshCore companion radios over USB
   serial or Wi-Fi: text messages (direct and channel) and contacts, into the same router, registry and MQTT
   topics. See [MeshCore](#meshcore).
-- **0.4.3, requests:** send something and get the answer back (`mesh/req`, `mesh/resp/<ref>`): so far, a
+- **0.4.3, requests:** send something and get the answer back (`mesh/req`, `mesh/resp/<ref>`): a
   direct message and its ACK, a traceroute, a node's telemetry, position or node
   info, and sending our own. See [Requests](#requests).
 - **0.4.0, more on MQTT:** every packet (`mesh/packet/<from>`), each bridge's radio
@@ -185,7 +185,7 @@ is `[]` if the radios did not record the way back.
 ```
 mesh/req      {"ref":"a3","type":"request","what":"telemetry","to":"!0b0b0b0b"}
 mesh/resp/a3  {"ref":"a3","ok":true,"type":"request","what":"telemetry","to":"!0b0b0b0b","from":"!0b0b0b0b",
-               "bridge":"home","rx_snr":7.5,"rx_rssi":-90,
+               "bridge":"home","rx_snr":7.5,"rx_rssi":-90,"hops":0,
                "telemetry":{"time":1793868398,"device_metrics":{"battery_level":95,"voltage":4.25}}}
 ```
 
@@ -198,8 +198,8 @@ mesh/resp/a3  {"ref":"a3","ok":true,"type":"request","what":"telemetry","to":"!0
 | `position` | where it is | `position` |
 | `nodeinfo` | its name and hardware | `user` |
 
-`rx_snr` and `rx_rssi` say how well our radio heard the answer (the last node that repeated it, if it was not
-heard directly). As in every Meshtastic app, the question carries our own radio's data: its name with
+`rx_snr` and `rx_rssi` say how well our radio heard the answer. `"hops": 0` means it heard the node itself;
+otherwise it heard the last node that repeated the answer. (No `hops`: old firmware that does not say.) As in every Meshtastic app, the question carries our own radio's data: its name with
 `nodeinfo`, its battery with `telemetry`.
 
 **`"send"`** is the other direction: our radio tells its data to everyone, or to one node:
@@ -413,11 +413,11 @@ For their laptops to reach the broker, Mosquitto must listen on the network, for
 
 ## Running the release (no Erlang needed)
 
-`lora_mesh-0.3.0.tar.gz` contains everything: the Erlang runtime, all libraries and a start script.
+`lora_mesh-0.4.3.tar.gz` contains everything: the Erlang runtime, all libraries and a start script.
 
 ```sh
 sudo mkdir -p /opt/lora_mesh
-sudo tar xzf lora_mesh-0.3.0.tar.gz -C /opt/lora_mesh
+sudo tar xzf lora_mesh-0.4.3.tar.gz -C /opt/lora_mesh
 sudo nano /opt/lora_mesh/etc/lora_mesh.config     # your nodes and broker
 /opt/lora_mesh/bin/lora_mesh foreground            # run; Ctrl+C to stop
 ```
@@ -461,7 +461,7 @@ as in Setup:
 
 ```sh
 rebar3 as prod tar
-# -> _build/prod/rel/lora_mesh/lora_mesh-0.3.0.tar.gz
+# -> _build/prod/rel/lora_mesh/lora_mesh-0.4.3.tar.gz
 ```
 
 The release contains compiled code only. lora_mesh is GPL-3.0 (it is built on Meshtastic's GPL-3.0

@@ -17,10 +17,10 @@ lora_mesh keeps the only connection to each radio, so the examples never take a 
 it, and they reach every bridge lora_mesh has (on this machine or another). Nothing goes to a
 public broker.
 
-This version (0.3.0) has 16 examples. They need **lora_mesh 0.4.0**: text messages, the node list,
-every packet (`mesh/packet`) and each bridge's radio (`mesh/bridge/<id>/...`). The 10 examples of
-0.2.0 also work with lora_mesh 0.3. The rest need requests through lora_mesh; they are listed
-under [Waiting for lora_mesh 0.4.3 and 0.4.4](#waiting-for-lora_mesh-043-and-044).
+This version (0.4.0) has 20 examples. `dm`, `traceroute`, `request`, `send` and `foxhunt` ask
+lora_mesh to send something and wait for the answer (`mesh/req`), so they need **lora_mesh 0.4.3**.
+The others need lora_mesh 0.4.0. The admin examples are listed under
+[Waiting for lora_mesh 0.4.4](#waiting-for-lora_mesh-044).
 
 ## Build and run
 
@@ -54,6 +54,7 @@ mte request -d Farm               # its battery, voltage, ...
 mte request -d Tracker --what position
 mte send --what position --lat 24.147 --lon 120.673 --alt 85
 mte send --what waypoint --lat 24.146 --lon 120.679 -m "Meet here" -d School
+mte foxhunt -d Tracker            # how strong is its signal now? and now?
 mte chat -d "Hill top"            # type lines; "quit" ends
 mte autoresponder -c 1
 mte packets                       # every packet, parsed by port
@@ -78,6 +79,7 @@ to any example to run the LFE version.
 | `traceroute` | send-traceroute-simple.py, print-traceroute.py | `-d NODE`, `--hop-limit N` (3), `--timeout S` (60); needs lora_mesh 0.4.3 |
 | `request` | request-telemetry-simple.py, request-enviroment-metrics.py, request-position.py, request-nodeinfo.py | `-d NODE`, `--what telemetry` (or `environment`, `power`, `local_stats`, `position`, `nodeinfo`), `--timeout S` (60); needs lora_mesh 0.4.3 |
 | `send` | send-position.py, send-nodeinfo.py, send-telemetry.py, send-device-metrics.py, send-environment-metrics.py, send-waypoint.py | `--what position` (or `nodeinfo`, `telemetry`, `device`, `environment`, `waypoint`), `--lat --lon --alt`, `-m NAME` and `--expire S` (3600) for a waypoint, `-d NODE`, `-c N`; needs lora_mesh 0.4.3 |
+| `foxhunt` | foxhunt.py, test-rssi-snr.py | `-d NODE`, `--every S` (15, at least 11), `--seconds S` stops after S s; needs lora_mesh 0.4.3 |
 | `nodedb` | print-nodedb.py | `--json`, `--all` (MeshCore nodes too) |
 | `packets` | print-packets.py, print-packets-basic.py, print-packets-json.py, print-packets-json-log.py, print-packets-json-log-and-plot.py | none, `--raw`, `--json`, `--log FILE`, `--counts` |
 | `myinfo` | print-myNodeInfo | `--bridge ID` |
@@ -139,6 +141,10 @@ rebar3 shell
   would put your radio in the USA on everyone's map. `device` and `environment` do send sample values
   (69 %, 25.2 °C), so use those two in the demo, or with `-d` to a friend. To everyone, the answer is
   only "our radio has it"; with `-d` the node confirms it.
+- **foxhunt** asks every 15 seconds, and not more often than every 11: a radio sends one telemetry
+  request per 10 seconds, so the Python examples' "again at once" would mostly get
+  `RATE_LIMIT_EXCEEDED`. It also says whether the answer came directly or over a hop: after a hop,
+  SNR and RSSI are those of the node that repeated it, not the fox's.
 - **nodedb** lists every node any bridge has heard, with which bridges heard it and their SNR.
   It has no per-node SNR, hops, channel use or MAC address.
 - **autoresponder** does not answer its own reply text, so two of them don't answer each other
@@ -155,14 +161,13 @@ rebar3 shell
 - **mqtt-receive** gets JSON that the radios have already decrypted, from your broker; the Python
   example gets encrypted protobuf from the public broker and decrypts it.
 
-## Waiting for lora_mesh 0.4.3 and 0.4.4
+## Waiting for lora_mesh 0.4.4
 
-The other Python examples need requests sent through lora_mesh, which lora_mesh 0.4.0 does not
-accept yet. The plan:
+The other Python examples change a radio's settings (admin), which lora_mesh does not accept yet.
+The plan:
 
 | lora_mesh adds | Examples it enables | Python examples |
 |---|---|---|
-| 0.4.3: `mesh/req` → `mesh/resp/<ref>`: send a request through a bridge and get the answer back | `traceroute`, `request` (telemetry, environment, position, node info), `send` (position, node info, telemetry, waypoint), `foxhunt`; and the ACK for `dm` | send-traceroute-simple.py, print-traceroute.py, request-*.py, send-*.py, foxhunt.py, test-rssi-snr.py |
 | 0.4.4: admin through `mesh/req`, **off unless lora_mesh's config turns it on** | `save-channel`, `admin-keys`, `set-url` | save-channel.py, save-admin-keys.py, set-URL.py |
 
 Not planned: MQTT/serial-mqtt.py (a radio's packets to an MQTT broker) is what lora_mesh itself

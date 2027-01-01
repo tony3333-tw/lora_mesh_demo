@@ -29,14 +29,9 @@ is in [CHANGELOG.md](CHANGELOG.md); how to try it is in [docs/](docs/). The plan
 | v0.4.0 | lora_mesh 0.4.0: `mesh/packet`, `mesh/bridge/<id>/info` and `/status`, `mesh/status`, `show_secrets`; `meshtastic_examples` 0.3.0: 16 examples |
 | v0.4.1 | lora_mesh test fix for slow machines (`wait_node/2`) |
 | v0.4.2 | `meshtastic_examples_ex/`: Elixir twins of `messages`, `myinfo`, `packets` (`mtx`); GitHub Actions for Elixir, Erlang and LFE; guides in `docs/` |
+| v0.4.3 | lora_mesh 0.4.3: requests, `mesh/req` → `mesh/resp/<ref>`, through pg; `meshtastic_examples` 0.4.0: `traceroute`, `request`, `send`, `foxhunt`, and the ACK for `dm` (20 examples) |
 
 ## Next
-
-### v0.4.3: requests through lora_mesh (lora_mesh 0.4.3)
-
-- `mesh/req` → `mesh/resp/<ref>`, reaching bridges through pg
-- examples `traceroute`, `request`, `send`, `foxhunt`, and the ACK for `dm`, in Erlang and LFE,
-  and in Elixir where the team wants them
 
 ### v0.4.4: admin, off unless lora_mesh's config turns it on (lora_mesh 0.4.4)
 
@@ -52,7 +47,9 @@ Examples and tools
 - `mte messages --from`: show the sender
 - an `mte` bridges view: `bridges` and the best SNR per message
 - `packets --seconds S` for `mte` and `mtx`, as `messages` has, so a run can stop by itself
-- more Elixir twins, in the order the team asks for them
+- more Elixir twins, in the order the team asks for them (the v0.4.3 examples too)
+- the Python client: requests (`mesh/req`) and the 0.4.0 topics; it reads only `mesh/rx` and
+  `mesh/node` today
 
 lora_mesh
 

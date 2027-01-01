@@ -12,16 +12,25 @@ What changed in each tagged version of this repository. The newest is first.
   and `"send"`, our own telemetry, position, node info or a waypoint.
   See "Requests" in `lora_mesh/README.md`.
 - `mte dm` (Erlang and LFE) waits for the ACK, with `--timeout S`.
-- `mte traceroute`, `mte request` and `mte send` (Erlang and LFE) are back, now through lora_mesh.
-- The demos' fake Meshtastic boards send ACKs and answer traceroutes and requests. In the Meshtastic demo, a message to a number nobody
-  has gets `MAX_RETRANSMIT`.
+- `meshtastic_examples/` 0.4.0: `mte traceroute`, `mte request`, `mte send` and `mte foxhunt`
+  (Erlang and LFE) are back, now through lora_mesh. 20 examples in all.
+- The demos' fake Meshtastic boards send ACKs and answer traceroutes and requests. In the
+  Meshtastic demo, a message to a number nobody has gets `MAX_RETRANSMIT`.
 
 ### Changed
 
 - `mte dm` needs lora_mesh 0.4.3.
 - `mte send` has no default position any more (in 0.3.3 it was the Python example's, in the USA):
   `--what position` and `--what waypoint` need `--lat` and `--lon`.
+- `mte foxhunt` asks every 15 seconds (`--every`, at least 11) instead of 2 seconds after each
+  answer: a radio sends one telemetry request per 10 seconds. It also says whether the answer came
+  directly from the fox or over a hop.
 - GitHub Actions: `actions/checkout@v5`, which is made for Node.js 24.
+
+### Notes
+
+- Requests are for Meshtastic only; a MeshCore node or bridge answers `not_supported`.
+- Tested with the demos' fake radios, not yet with real ones.
 
 ## 0.4.2 — 2026-12-31
 

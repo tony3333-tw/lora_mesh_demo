@@ -216,8 +216,8 @@ handle_info({board_got, Board, #mesh_packet{to = To,
                  true ->
                      case data_of(To, Port, Payload, State) of
                          none -> lora_mesh_fake_node:ack_packet(To, Me, Id, 'NO_RESPONSE');
-                         Data -> lora_mesh_fake_node:reply_packet(To, Me, Id, Port,
-                                                                  meshtastic_pb:encode_msg(Data))
+                         Data -> heard(To, lora_mesh_fake_node:reply_packet(To, Me, Id, Port,
+                                                                            meshtastic_pb:encode_msg(Data)))
                      end;
                  false ->
                      lora_mesh_fake_node:ack_packet(Me, Me, Id, 'MAX_RETRANSMIT')
@@ -568,6 +568,20 @@ node_of(Num) ->
              node(?DAVE, <<"Dave">>, <<"DAVE">>, 'HELTEC_V4', 'CLIENT', 80, undefined)
              | node_db(?HOME, board_name(home))],
     lists:keyfind(Num, #node_info.num, Nodes).
+
+%% How well our board heard an answer: a different value each time. The
+%% tracker moves, so sometimes it is near and sometimes Hill top has to
+%% repeat it; the others are always on the same side of the hill.
+heard(Num, Packet) ->
+    Hops = case Num of
+               ?TRACKER -> max(0, rand:uniform(4) - 3);
+               _ -> length((route(Num))#route_discovery.route)
+           end,
+    Snr = (rand:uniform(60) - 20) / 4,                % -4.75 .. 10.0 dB
+    Packet#mesh_packet{rx_snr = Snr,
+                       rx_rssi = -95 + round(2 * Snr),
+                       hop_start = 3,
+                       hop_limit = 3 - Hops}.
 
 %% Everything goes over the hill, and to the tracker by way of the farm;
 %% the answer comes back the same way. One SNR more than nodes in

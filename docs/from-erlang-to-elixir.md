@@ -135,7 +135,7 @@ The Elixir examples are released as v0.4.2: GitHub Actions builds and tests them
 | --- | --- | --- |
 | v0.4.1 | lora\_mesh 0.4.0 with the test fix; Erlang and LFE examples; exercises in `docs/` | released, tested on a Raspberry Pi 4 |
 | v0.4.2 | Elixir twins of `messages`, `myinfo`, `packets`; GitHub Actions checks for Elixir, Erlang and LFE | released, checked by GitHub and tried by hand against the demo |
-| v0.4.3 | requests through lora\_mesh: `traceroute`, `send`, the ACK for direct messages | planned |
+| v0.4.3 | requests through lora\_mesh: `traceroute`, `request`, `send`, `foxhunt`, the ACK for direct messages | released, in Erlang and LFE |
 | v0.4.4 | admin, off unless the config turns it on | planned |
 
 More Elixir twins follow if the team finds them useful. Tell us which examples you would like to read in Elixir first.

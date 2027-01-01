@@ -143,6 +143,27 @@ send_test() ->
     [?assertError({missing_option, _}, M:fields(What, #{}))
      || M <- [mte_send, mtl_send], What <- ["position", "waypoint"]].
 
+foxhunt_test() ->
+    Line = fun(Result) ->
+                   Text = iolist_to_binary(mte_foxhunt:line(Result, <<"Tracker">>)),
+                   ?assertEqual(Text, iolist_to_binary(mtl_foxhunt:line(Result, <<"Tracker">>))),
+                   Text
+           end,
+    Answer = #{<<"rx_snr">> => 7.5, <<"rx_rssi">> => -90},
+    ?assertEqual(<<"SNR: 7.5  RSSI: -90  direct">>, Line({ok, Answer#{<<"hops">> => 0}})),
+    ?assertEqual(<<"SNR: 7.5  RSSI: -90  1 hop: this is the node that repeated it, not Tracker">>,
+                 Line({ok, Answer#{<<"hops">> => 1}})),
+    ?assertEqual(<<"SNR: 7.5  RSSI: -90  2 hops: this is the node that repeated it, not Tracker">>,
+                 Line({ok, Answer#{<<"hops">> => 2}})),
+    ?assertEqual(<<"SNR: 7.5  RSSI: -90  hops not known">>, Line({ok, Answer})),
+    ?assertEqual(<<"Tracker has the question, but did not answer">>, Line({error, <<"no_reply">>})),
+    ?assertEqual(<<"No answer: timeout">>, Line({error, <<"timeout">>})),
+    ?assertMatch(<<"No answer from lora_mesh", _/binary>>, Line(no_answer)),
+    %% 15 seconds, and never so often that the radio refuses
+    [?assertEqual([15, 11, 11, 20, 300],
+                  [M:every(O) || O <- [#{}, #{every => 5}, #{every => 11}, #{every => 20}, #{every => 999}]])
+     || M <- [mte_foxhunt, mtl_foxhunt]].
+
 compact_test() ->
     Full = mtp:decode(mtp:encode(#{to => 5, decoded => #{portnum => 'TEXT_MESSAGE_APP'}},
                                  mesh_packet),

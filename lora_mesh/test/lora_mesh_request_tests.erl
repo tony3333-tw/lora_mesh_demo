@@ -241,10 +241,23 @@ telemetry_test_() ->
                       ?assertEqual(#mesh_answer{ref = <<"a1">>, type = <<"request">>,
                                                 what = <<"telemetry">>, bridge = home,
                                                 to = <<"!0c0c0c0c">>, from = <<"!0c0c0c0c">>,
-                                                rx_snr = 7.5, rx_rssi = -90,
+                                                rx_snr = 7.5, rx_rssi = -90, hops = 1,
                                                 data = #{telemetry => #{device_metrics => Metrics}}},
                                    answer())
               end).
+
+%% hops: 0 when we heard the node itself, undefined from old firmware
+hops_test() ->
+    Req = what(<<"telemetry">>),
+    Hops = fun(Start, Limit) ->
+                   Packet = data(?SCHOOL, 1, 'TELEMETRY_APP',
+                                 #telemetry{variant = {device_metrics, #device_metrics{battery_level = 74}}}),
+                   {done, Answer} = lora_mesh_request:answer(Req, ?MY_NUM,
+                                                             Packet#mesh_packet{hop_start = Start,
+                                                                                hop_limit = Limit}),
+                   Answer#mesh_answer.hops
+           end,
+    ?assertEqual([0, 2, undefined], [Hops(3, 3), Hops(3, 1), Hops(0, 3)]).
 
 telemetry_kinds_test_() ->
     with_node(fun(#mesh_packet{payload_variant = {decoded, #data{payload = Payload}}}) ->

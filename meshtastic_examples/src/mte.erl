@@ -39,6 +39,7 @@
          {"send", mte_send, mtl_send,
           "send-position.py, send-nodeinfo.py, send-telemetry.py,\n"
           "                    send-device-metrics.py, send-environment-metrics.py, send-waypoint.py"},
+         {"foxhunt", mte_foxhunt, mtl_foxhunt, "foxhunt.py, test-rssi-snr.py"},
          {"nodedb", mte_nodedb, mtl_nodedb, "print-nodedb.py"},
          {"packets", mte_packets, mtl_packets,
           "print-packets.py, print-packets-basic.py, print-packets-json.py,\n"
@@ -101,7 +102,7 @@ usage() ->
               "through lora_mesh (--host H --port N --prefix P, default localhost:1883 mesh):~n"),
     [io:format("  ~-14s ~s~n", [Name, Like]) || {Name, _, _, Like} <- ?EXAMPLES],
     io:format("~nsee README.md for each example's options, and for the examples~n"
-              "that wait for lora_mesh 0.4.3 and 0.4.4~n").
+              "that wait for lora_mesh 0.4.4~n").
 
 options([], Opts) ->
     Opts;

@@ -247,6 +247,7 @@ place(_Json, _Rec, _Fun) ->
 %% The other node's data as in mesh/packet (telemetry, position or user),
 %% and how well our radio heard it
 reply(#mesh_packet{from = From, rx_snr = Snr, rx_rssi = Rssi,
+                   hop_start = HopStart, hop_limit = HopLimit,
                    payload_variant = {decoded, #data{portnum = Port, payload = Payload}}}) ->
     case lora_mesh_json:app(Port, iolist_to_binary(Payload)) of
         #{decode_error := _} ->
@@ -255,8 +256,14 @@ reply(#mesh_packet{from = From, rx_snr = Snr, rx_rssi = Rssi,
             {done, #mesh_answer{from = lora_mesh_node:node_id(From),
                                 rx_snr = Snr,
                                 rx_rssi = Rssi,
+                                hops = hops_taken(HopStart, HopLimit),
                                 data = Map}}
     end.
+
+%% hop_start is the limit the packet began with; each repeat takes one
+%% away. Old firmware does not send hop_start: then it is not known.
+hops_taken(Start, Limit) when Start >= Limit -> Start - Limit;
+hops_taken(_Start, _Limit) -> undefined.
 
 routing(#mesh_req{type = Type, to = To}, _MyNum, To, 'NONE')
   when Type =:= <<"text">>; Type =:= <<"send">> ->
