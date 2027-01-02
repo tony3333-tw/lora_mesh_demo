@@ -1,8 +1,9 @@
 # lora_mesh_web
 
-A web page that shows lora_mesh's nodes: name, battery, position, when each was last heard and by
-which bridge. It is made with [Yaws](https://github.com/erlyaws/yaws) and
-[htmx](https://htmx.org), in Erlang, with the same page again in LFE.
+A web page that shows lora_mesh's nodes on a map and in a table: name, battery, position, when each
+was last heard and by which bridge. It is made with [Yaws](https://github.com/erlyaws/yaws),
+[htmx](https://htmx.org) and [Leaflet](https://leafletjs.com) (the map), in Erlang, with the same
+page again in LFE.
 
 ```
 lora_mesh --MQTT--> lmw_mqtt --records--> lmw_store (ETS)
@@ -29,6 +30,17 @@ reloads itself, within 30 seconds, when the page's code has changed.
 Settings (port, broker, prefix) are in `config/sys.config`.
 
 **Only this computer can open the page.** It shows where people are, so it listens on 127.0.0.1.
+
+## The map
+
+Every node that has a position gets a pin, and the pins move when the nodes do. Erlang (or LFE)
+makes a hidden list of the places in `live.yaws`; `priv/www/static/map.js`, the only JavaScript
+written here, makes the pins the same as that list.
+
+The map pictures come from OpenStreetMap over the internet. Without internet the pins are still
+there, on an empty background. OpenStreetMap can see which area a browser looks at, but not the
+nodes. Their [tile usage policy](https://operations.osmfoundation.org/policies/tiles/) allows light
+use like this demo; for a product, use your own map pictures.
 
 ## The code
 
@@ -74,4 +86,5 @@ They also check that Erlang and LFE give exactly the same page, and that Yaws se
 
 ## Licence
 
-MIT. `priv/www/static/htmx.min.js` is htmx 2.0.11 (0BSD, see `htmx.LICENSE` next to it).
+MIT. In `priv/www/static`, `htmx.min.js` is htmx 2.0.11 (0BSD) and `leaflet.js` and `leaflet.css` are
+Leaflet 1.9.4 (BSD-2-Clause); their licences are next to them.

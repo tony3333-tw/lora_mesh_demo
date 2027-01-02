@@ -86,6 +86,17 @@ live_test() ->
      || Text <- ["<b>Tracker</b>", "63%", "24.14773, 120.67362, 85 m", "4 s ago", "hill 6.0 dB",
                  "<b>!1</b>", "never", "bridge hill: no radio", "light up\">bridge home"]].
 
+%% the map's list: only nodes with a position, and what map.js needs
+places_test() ->
+    View = view(),
+    Html = html(lmw_page:live(View)),
+    ?assert(has(Html, "<li data-id=\"!0d0d0d0d\" data-lat=\"24.147733\" data-lon=\"120.673622\">Tracker</li>")),
+    ?assertNot(has(Html, "data-id=\"!1\"")),
+    Wicked = #node{id = <<"\"><script>">>, name = <<"<b>x">>, place = #place{latitude = 1, longitude = 2}},
+    [?assert(has(html(M:live(View#view{nodes = [Wicked]})),
+                 "data-id=\"&quot;&gt;&lt;script&gt;\" data-lat=\"1.000000\" data-lon=\"2.000000\">&lt;b&gt;x<"))
+     || M <- [lmw_page, lmwl_page]].
+
 %% Erlang and LFE give the same ehtml, in every state
 twins_test() ->
     View = view(),
@@ -155,7 +166,8 @@ yaws_test_() ->
                   || Path <- ["/", "/live.yaws", "/lfe/", "/lfe/live.yaws"]],
                  ?assertMatch({200, <<"<!DOCTYPE html>", _/binary>>, _}, Get("/")),
                  ?assertMatch({200, <<"var htmx", _/binary>>, _}, Get("/static/htmx.min.js")),
-                 ?assertMatch({200, _, _}, Get("/static/lora_mesh_web.css")),
+                 [?assertMatch({200, _, _}, Get("/static/" ++ File))
+                  || File <- ["lora_mesh_web.css", "leaflet.css", "leaflet.js", "map.js"]],
                  ?assertMatch({200, _, undefined}, Get("/version.yaws?v=" ++ lmw_page:version())),
                  ?assertMatch({200, _, "true"}, Get("/version.yaws?v=old")),
                  ?assertMatch({200, _, undefined}, Get("/lfe/version.yaws?v=" ++ lmwl_page:version())),

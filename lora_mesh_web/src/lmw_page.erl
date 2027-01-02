@@ -29,12 +29,16 @@ page(View, Version) ->
        [{meta, [{charset, "utf-8"}]},
         {meta, [{name, "viewport"}, {content, "width=device-width, initial-scale=1"}]},
         {title, [], "lora_mesh"},
+        {link, [{rel, "stylesheet"}, {href, "/static/leaflet.css"}]},
         {link, [{rel, "stylesheet"}, {href, "/static/lora_mesh_web.css"}]},
-        {script, [{src, "/static/htmx.min.js"}], []}]},
+        {script, [{src, "/static/htmx.min.js"}], []},
+        {script, [{src, "/static/leaflet.js"}], []},
+        {script, [{src, "/static/map.js"}, defer], []}]},
       {body, [],
        [{header, [],
          {h1, [], "lora_mesh"}},
         update_check(Version),
+        {'div', [{id, "map"}], []},
         {main, [{id, "live"},
                 {'hx-get', "/live.yaws"},
                 {'hx-trigger', "every 2s"}],
@@ -49,13 +53,14 @@ update_check(Version) ->
              {'hx-trigger', "every 30s"}],
      []}.
 
-%% live.yaws: the lights and the table
+%% live.yaws: the lights, the places for the map, and the table
 live(#view{now = Now, server = Server, bridges = Bridges, nodes = Nodes}) ->
     [{section, [{class, "status"}],
       [broker(Server),
        lora_mesh(Server),
        [bridge(Bridge, Server) || Bridge <- Bridges],
        {span, [{class, "clock"}], lmw_text:clock(Now)}]},
+     places(Nodes),
      {table, [],
       [{thead, [],
         {tr, [],
@@ -110,6 +115,22 @@ bridge(#bridge{id = Id}, _Server) ->
 
 light(Class, Text) ->
     {span, [{class, ["light ", Class]}], Text}.
+
+%%====================================================================
+%% The map
+%%====================================================================
+
+%% A hidden list of the nodes that have a position; map.js makes the
+%% pins on the map the same as this list
+places(Nodes) ->
+    {ul, [{id, "places"}, hidden],
+     [place(Node, Place) || #node{place = #place{} = Place} = Node <- Nodes]}.
+
+place(#node{id = Id} = Node, #place{latitude = Lat, longitude = Lon}) ->
+    {li, [{'data-id', lmw_text:esc(Id)},
+          {'data-lat', lmw_text:degrees(Lat)},
+          {'data-lon', lmw_text:degrees(Lon)}],
+     lmw_text:esc(lmw_text:name(Node))}.
 
 %%====================================================================
 %% Nodes

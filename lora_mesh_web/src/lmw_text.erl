@@ -9,6 +9,7 @@
          esc/1,
          battery/1,
          place/1,
+         degrees/1,
          ago/2,
          heard/1,
          clock/1]).
@@ -42,6 +43,10 @@ place(#place{latitude = Lat, longitude = Lon, altitude = undefined}) ->
     format("~.5f, ~.5f", [float(Lat), float(Lon)]);
 place(#place{altitude = Alt} = Place) ->
     format("~ts, ~b m", [place(Place#place{altitude = undefined}), round(Alt)]).
+
+%% for the map: 6 decimals are 10 cm
+degrees(Degrees) ->
+    format("~.6f", [float(Degrees)]).
 
 ago(undefined, _Now) ->
     <<"never">>;

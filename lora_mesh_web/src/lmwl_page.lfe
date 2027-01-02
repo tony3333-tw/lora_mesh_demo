@@ -25,12 +25,16 @@
          #(meta (#(name "viewport")
                  #(content "width=device-width, initial-scale=1")))
          #(title () "lora_mesh")
+         #(link (#(rel "stylesheet") #(href "/static/leaflet.css")))
          #(link (#(rel "stylesheet") #(href "/static/lora_mesh_web.css")))
-         #(script (#(src "/static/htmx.min.js")) ())))
+         #(script (#(src "/static/htmx.min.js")) ())
+         #(script (#(src "/static/leaflet.js")) ())
+         #(script (#(src "/static/map.js") defer) ())))
       #(body ()
         (#(header ()
            #(h1 () "lora_mesh"))
          ,(update-check version)
+         #(div (#(id "map")) ())
          #(main (#(id "live")
                  #(hx-get "/lfe/live.yaws")
                  #(hx-trigger "every 2s"))
@@ -47,13 +51,14 @@
 
 (defun live
   "view
-   What changes: the lights and the table."
+   What changes: the lights, the places for the map, and the table."
   ([(match-view now now server server bridges bridges nodes nodes)]
    `(#(section (#(class "status"))
        (,(broker server)
         ,(lora-mesh server)
         ,(lc ((<- b bridges)) (bridge b server))
         #(span (#(class "clock")) ,(lmw_text:clock now))))
+     ,(places nodes)
      #(table ()
        (#(thead ()
           #(tr () ,(titles '("Node" "Battery" "Position" "Last heard" "Heard by"))))
@@ -100,6 +105,21 @@
 
 (defun light (class text)
   `#(span (#(class ("light " ,class))) ,text))
+
+;;; The map
+
+;; A hidden list of the nodes that have a position; map.js makes the pins
+;; on the map the same as this list.
+(defun places (nodes)
+  `#(ul (#(id "places") hidden)
+     ,(lc ((<- n nodes) (=/= (node-place n) 'undefined)) (place n))))
+
+(defun place
+  ([(= (match-node id id place (match-place latitude lat longitude lon)) n)]
+   `#(li (#(data-id ,(lmw_text:esc id))
+          #(data-lat ,(lmw_text:degrees lat))
+          #(data-lon ,(lmw_text:degrees lon)))
+      ,(lmw_text:esc (lmw_text:name n)))))
 
 ;;; Nodes
 

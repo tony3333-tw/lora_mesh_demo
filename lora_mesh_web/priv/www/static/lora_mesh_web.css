@@ -83,6 +83,29 @@ main {
     overflow-x: auto;
 }
 
+/* the map: Leaflet's own style is in leaflet.css */
+
+#map {
+    height: min(26rem, 60vh);
+    margin-bottom: 1rem;
+    border: 1px solid var(--line);
+    z-index: 0;
+}
+
+.pin {
+    fill: #0b6e4f;
+    fill-opacity: 1;
+    stroke: #ffffff;
+    stroke-opacity: 1;
+    stroke-width: 2.5;
+}
+
+.pin-name {
+    padding: 0.1rem 0.4rem;
+    color: #1f2a24;
+    font: 600 0.8125rem/1.4 system-ui, sans-serif;
+}
+
 table {
     width: 100%;
     border-collapse: collapse;
